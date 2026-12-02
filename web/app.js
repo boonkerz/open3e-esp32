@@ -3009,7 +3009,7 @@ function plantSlots(p) {
   add("boutside", "indoor", 274, { f: "Actual", unit: "°C", part: "boutside" });
   add("fan1", "outdoor", 1775, { unit: "%", part: "fan1" });
   add("fan2", "outdoor", 1776, { unit: "%", part: "fan2" });
-  add("evap", "outdoor", 2334, { f: "Actual", unit: "°C", part: "evap" });
+  add("evap", "outdoor", 2334, { f: "Actual", unit: "°C", part: "evapT" });
   add("eev", "outdoor", 388, { unit: "%", part: "eev" });
   add("fourway", "outdoor", 1773, { unit: "", part: "fourway" });
   add("comp", "outdoor", 2346, { unit: "%", part: "comp" });
@@ -3060,7 +3060,7 @@ function plantParts(p) {
     bfan: p.boiler && p.burnerFan, starts: p.boiler && p.burnerStarts,
     hours: p.boiler && p.burnerHours, damped: p.boiler && p.dampedOutside,
     solar: p.boiler && p.solar,
-    fan1: p.fans >= 1, fan2: p.fans >= 2, evap: p.evaporator, eev: p.eev > 0,
+    fan1: p.fans >= 1, fan2: p.fans >= 2, evap: !p.boiler, evapT: p.evaporator, eev: p.eev > 0,
     fourway: p.fourWay, comp: !p.boiler, comprps: p.compressorRps, suction: p.suction,
     discharge: p.discharge, oil: p.oil, heatkw: p.heatPower, elw: p.elPower,
     water: true, bret: p.boiler && p.returnSensor, pump: p.pump, press: p.pressure, massflow: p.flowSensor,
@@ -3178,7 +3178,11 @@ function buildPlantSvg(p) {
 
   g("fan1", svFan(110, 230), V("fan1", 110, 262));
   g("fan2", svFan(110, 300), V("fan2", 110, 332));
-  g("evap", svHx(170, 140, 50, 140), svSensor(195, 300, false), V("evap", 230, 304, "start"), L(195, 130, "Verdampfer"));
+  /* Every heat pump has an evaporator; only its temperature sensor depends
+     on the scan. Tied together, a rescan in which 2334 did not answer took
+     the whole exchanger out of the picture (homesteffen, discussion #22). */
+  g("evap", svHx(170, 140, 50, 140), L(195, 130, "Verdampfer"));
+  g("evapT", svSensor(195, 300, false), V("evap", 230, 304, "start"));
   g("eev", svValve(330, 100), V("eev", 330, 82), L(330, 124, "Expansionsventil"));
   g("fourway", svFourWay(620, 315), V("fourway", 642, 328, "start"), L(642, 342, "Vierwegeventil", "start"));
   g("comp", svCompressor(450, 350), L(450, 316, "Verdichter"), V("comp", 450, 394));
