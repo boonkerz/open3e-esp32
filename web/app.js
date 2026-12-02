@@ -3164,9 +3164,14 @@ function buildPlantSvg(p) {
     n.classList.add(`leg-${which}`);   /* the firmware stops a way by this class */
     return n;
   };
+  /* Without a hot water tank the valve is no diverter to it: on a Vitocal
+     with two circuits and no tank (NerdyProjects, discussion #22) 1842 feeds
+     the second circuit through the bypass buffer, and 100 % must not stop
+     the heating side. Plain pipes then, which nothing stops. */
+  const hk = (d, cls) => (p.dhw ? leg(d, cls, "hk") : svPipe(d, cls));
   svg.append(svPipe("M640,260 H680", "flow"));
-  svg.append(leg("M680,260 H960", "flow", "hk"));
-  svg.append(leg("M960,260 V160 H782", "ret", "hk"));
+  svg.append(hk("M680,260 H960", "flow"));
+  svg.append(hk("M960,260 V160 H782", "ret"));
   svg.append(svPipe("M782,160 H640", "ret"));
 
   g("outside", svSensor(110, 175, false), V("outside", 110, 160), L(110, 196, "Außen"));
