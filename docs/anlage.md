@@ -53,9 +53,13 @@ Regeln, die daraus das Profil und das Bild machen, liegen in der
 Weboberfläche, nicht in der Firmware: sie lassen sich ohne Firmware-Update
 verbessern, und das Gerät selbst deutet nichts.
 
-Die Werte im Bild werden **nacheinander** gelesen, ein Datenpunkt je Sekunde,
-nur solange der Reiter offen ist; jeder Lesevorgang ist eine Busrunde im
-HTTP-Server, zwei gleichzeitig würden sich nur gegenseitig aufhalten. Die
+Die Werte im Bild werden **alle fünf Sekunden auf einmal** gelesen, nur
+solange der Reiter offen ist: je Steuergerät ein Aufruf
+`/api/read?ecu=…&did=274,268,…`, der die Datenpunkte direkt hintereinander
+liest. Auf dem Bus bleibt es eine Anfrage nach der anderen, aber das Bild
+zeigt einen Zeitpunkt statt Werten, die über zwanzig Sekunden verteilt sind.
+Antwortet ein Gerät zweimal hintereinander nicht, überspringt der Aufruf den
+Rest, damit der HTTP-Server nicht sekundenlang blockiert. Die
 Leitungen zeigen die **Fließrichtung** im Heizbetrieb als wandernde Striche:
 Kältemittel, solange der Verdichter läuft, Heizwasser, solange die Pumpe
 läuft, die Geschwindigkeit folgt der jeweiligen Prozentzahl; bei 0 % steht

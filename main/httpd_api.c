@@ -1083,12 +1083,75 @@ static esp_err_t h_points_put(httpd_req_t *r)
 /* ------------------------------------------------------------------ */
 /* manual read / write                                                  */
 
+/* Several datapoints of one device in one call, read back to back: the
+ * "Anlage" tab refreshes its whole picture in one round instead of one value
+ * a second (NerdyProjects, discussion #22). The bus still carries one request
+ * at a time; what this saves is the HTTP round trip and the pause between.
+ *
+ * Every read holds this server's only task, so the batch is bounded twice:
+ * by its length, and by giving up on the rest once a device stops answering
+ * -- two timeouts in a row would otherwise turn into a dozen seconds in
+ * which not even a status poll gets through. */
+#define READ_MAX_BATCH     24
+#define READ_MAX_TIMEOUTS  2
+
+static esp_err_t read_batch(httpd_req_t *r, uint16_t ecu, char *dids)
+{
+    o3e_buf_t b;
+    o3e_buf_init(&b);
+    char t[48];
+    snprintf(t, sizeof(t), "{\"ecu\": \"0x%03x\", \"values\": [", ecu);
+    o3e_buf_adds(&b, t);
+
+    int count = 0, timeouts = 0;
+    char *save = NULL;
+    for (char *tok = strtok_r(dids, ",", &save); tok && count < READ_MAX_BATCH;
+         tok = strtok_r(NULL, ",", &save), count++) {
+        uint16_t did = (uint16_t)strtol(tok, NULL, 0);
+        snprintf(t, sizeof(t), "%s{\"did\": %u, ", count ? ", " : "", did);
+        o3e_buf_adds(&b, t);
+        if (timeouts >= READ_MAX_TIMEOUTS) {
+            o3e_buf_adds(&b, "\"error\": \"skipped: device stopped answering\"}");
+            continue;
+        }
+        char err[160] = "";
+        char *json = poller_read_now(ecu, did, err, sizeof(err));
+        if (json) {
+            timeouts = 0;
+            o3e_buf_adds(&b, "\"value\": ");
+            o3e_buf_adds(&b, json);
+            free(json);
+        } else {
+            /* Only silence counts towards giving up: a refusal is an answer. */
+            timeouts = strcmp(err, "no response") == 0 ? timeouts + 1 : 0;
+            o3e_buf_adds(&b, "\"error\": ");
+            o3e_buf_add_json_str(&b, err);
+        }
+        o3e_buf_addc(&b, '}');
+    }
+    o3e_buf_adds(&b, "]}");
+    esp_err_t e = b.oom ? send_err(r, 500, "out of memory")
+                        : send_json(r, b.buf);
+    o3e_buf_free(&b);
+    return e;
+}
+
 static esp_err_t h_read(httpd_req_t *r)
 {
+    /* Wider than query_u16()'s buffer: a batch of READ_MAX_BATCH DIDs is
+     * about 120 characters on its own. */
+    char q[256], ecu_s[16], did_s[200];
     uint16_t ecu = 0, did = 0;
-    if (!query_u16(r, "ecu", &ecu) || !query_u16(r, "did", &did)) {
+    if (httpd_req_get_url_query_str(r, q, sizeof(q)) != ESP_OK ||
+        httpd_query_key_value(q, "ecu", ecu_s, sizeof(ecu_s)) != ESP_OK ||
+        httpd_query_key_value(q, "did", did_s, sizeof(did_s)) != ESP_OK) {
         return send_err(r, 400, "ecu and did parameters are required");
     }
+    ecu = (uint16_t)strtol(ecu_s, NULL, 0);
+    if (strchr(did_s, ',')) {
+        return read_batch(r, ecu, did_s);
+    }
+    did = (uint16_t)strtol(did_s, NULL, 0);
     char err[160] = "";
     char *json = poller_read_now(ecu, did, err, sizeof(err));
     if (!json) {

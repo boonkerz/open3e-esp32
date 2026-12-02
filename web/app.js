@@ -3704,9 +3704,45 @@ function plantActiveSlots(profile) {
                                     && plantHas(p.roles, s.role, s.did));
 }
 
-/* One datapoint per second, strictly in sequence, only while the tab shows.
-   Every read is a bus round trip inside the HTTP server; two at once would
-   queue behind each other and stall the status poll with them. */
+/* The whole picture in one round every five seconds, only while the tab
+   shows: per device one call that reads its datapoints back to back
+   (NerdyProjects, discussion #22). One value a second left a value at the
+   end of the list twenty seconds old and the picture never of one moment.
+   The bus load is about the same; what goes is the stagger. Rounds stay
+   strictly in sequence: every read is a bus round trip inside the HTTP
+   server, and two calls at once would queue and stall the status poll. */
+const PLANT_ROUND_MS = 5000;
+const PLANT_BATCH = 24;   /* READ_MAX_BATCH in httpd_api.c */
+
+function plantApply(s, value) {
+  if (s.energy) {
+    for (const [id, text] of Object.entries(s.fill(value))) {
+      plantLive[id] = text;
+      const n = $(`pv-${id}`);
+      if (n) n.textContent = text;
+    }
+    return;
+  }
+  const t = $(`pv-${s.id}`);
+  plantLive[s.id] = plantFormat(s, value);
+  if (t) { t.textContent = plantLive[s.id]; t.classList.remove("stale"); }
+  if (s.id === "comp" || s.id === "pump" || s.id === "divert" || s.id === "mod") {
+    plantLiveNum[s.id] = plantNumber(s, value);
+    /* A boiler's valve reports positions 0, 1, 2 (its slot has a map); a
+       heat pump's a percentage, 0 % heating and 100 % hot water, which maps
+       onto the same three. */
+    const dv = plantLiveNum.divert;
+    if (s.id === "divert" && !s.map && dv !== undefined) {
+      plantLiveNum.divert = dv <= 0 ? 0 : dv >= 100 ? 2 : 1;
+    }
+  }
+}
+
+function plantStale(s) {
+  const t = s.energy ? null : $(`pv-${s.id}`);
+  if (t) t.classList.add("stale");
+}
+
 async function plantLiveLoop() {
   if (plantRunning) return;
   plantRunning = true;
@@ -3714,50 +3750,47 @@ async function plantLiveLoop() {
   const visible = () => $("tab-plant").classList.contains("active") && gen === plantGen;
   try {
     while (visible()) {
-      /* What the animation hangs on comes first: with one read a second, a
-         valve at the end of the list stayed a dash for twenty seconds. */
-      const lead = ["comp", "pump", "divert"];
-      const all = plantActiveSlots();
-      const slots = all.filter((s) => lead.includes(s.id))
-        .concat(all.filter((s) => !lead.includes(s.id)), energySlots());
+      const t0 = Date.now();
+      const slots = plantActiveSlots().concat(energySlots());
       if (!slots.length) break;
+      /* Per device, each datapoint once even where two slots show it. */
+      const byAddr = new Map();
       for (const s of slots) {
-        if (!visible()) break;
-        const t0 = Date.now();
-        const t = $(`pv-${s.id}`);
-        try {
-          if (s.energy) {
-            const r = await api(`/api/read?ecu=${s.addr}&did=${s.did}`);
-            for (const [id, text] of Object.entries(s.fill(r.value))) {
-              plantLive[id] = text;
-              const n = $(`pv-${id}`);
-              if (n) n.textContent = text;
-            }
-            energyFlow();
-            const wait = 1000 - (Date.now() - t0);
-            if (wait > 0) await plantSleep(wait);
-            continue;
-          }
-          const r = await api(`/api/read?ecu=${plantProfile.roles[s.role].addr}&did=${s.did}`);
-          plantLive[s.id] = plantFormat(s, r.value);
-          if (t) { t.textContent = plantLive[s.id]; t.classList.remove("stale"); }
-          if (s.id === "comp" || s.id === "pump" || s.id === "divert" || s.id === "mod") {
-            plantLiveNum[s.id] = plantNumber(s, r.value);
-            /* A boiler's valve reports positions 0, 1, 2 (its slot has a
-               map); a heat pump's a percentage, 0 % heating and 100 % hot
-               water, which maps onto the same three. */
-            const dv = plantLiveNum.divert;
-            if (s.id === "divert" && !s.map && dv !== undefined) {
-              plantLiveNum.divert = dv <= 0 ? 0 : dv >= 100 ? 2 : 1;
-            }
-            plantFlow();
-          }
-        } catch {
-          if (t) t.classList.add("stale");
-        }
-        const wait = 1000 - (Date.now() - t0);
-        if (wait > 0) await plantSleep(wait);
+        const addr = s.energy ? s.addr : plantProfile.roles[s.role].addr;
+        if (!byAddr.has(addr)) byAddr.set(addr, new Map());
+        const dids = byAddr.get(addr);
+        if (!dids.has(s.did)) dids.set(s.did, []);
+        dids.get(s.did).push(s);
       }
+      for (const [addr, dids] of byAddr) {
+        const list = [...dids.keys()];
+        for (let i = 0; i < list.length && visible(); i += PLANT_BATCH) {
+          const chunk = list.slice(i, i + PLANT_BATCH);
+          let got = new Map();
+          try {
+            const r = await api(`/api/read?ecu=${addr}&did=${chunk.join(",")}`);
+            /* A single datapoint comes back the old way, as one value. */
+            if (Array.isArray(r.values)) {
+              for (const v of r.values) if (!v.error) got.set(v.did, v.value);
+            } else if (chunk.length === 1) {
+              got.set(chunk[0], r.value);
+            }
+          } catch { got = new Map(); }
+          for (const did of chunk) {
+            for (const s of dids.get(did)) {
+              if (got.has(did)) {
+                try { plantApply(s, got.get(did)); } catch { plantStale(s); }
+              } else {
+                plantStale(s);
+              }
+            }
+          }
+        }
+      }
+      plantFlow();
+      energyFlow();
+      const wait = PLANT_ROUND_MS - (Date.now() - t0);
+      if (wait > 0 && visible()) await plantSleep(wait);
     }
   } finally {
     plantRunning = false;
