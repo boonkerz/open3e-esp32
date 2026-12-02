@@ -120,8 +120,26 @@ int main(int argc, char **argv)
     o3e_codec_free(node);
     cJSON_Delete(fx);
     free(raw);
+
+    /* A circuit name ends at its first NUL. A Vitocal 250-A returned the
+     * 40-byte field of DID 628 with leftovers of another response behind the
+     * terminator (a VIN, then control bytes); those must not reach the name.
+     * Hand-written, because the pinned open3e still drops NULs instead. */
+    bool name_ok = false;
+    {
+        static const uint8_t name[40] = "Decke\0" "7470628841935365\b(";
+        char *json = o3e_db_json(628, sizeof(name));
+        o3e_node_t *cn = json ? o3e_codec_compile(json) : NULL;
+        free(json);
+        char *got = cn ? o3e_codec_decode_json(cn, name, sizeof(name)) : NULL;
+        name_ok = got && strcmp(got, "\"Decke\"") == 0;
+        printf("%s text ends at the first NUL (DID 628): %s\n",
+               name_ok ? "ok  " : "FAIL", got ? got : "(null)");
+        free(got);
+        o3e_codec_free(cn);
+    }
     o3e_db_close();
 
     printf("\n%zu/%zu vectors match open3e\n", pass, total);
-    return pass == total ? 0 : 1;
+    return pass == total && name_ok ? 0 : 1;
 }

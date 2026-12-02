@@ -492,13 +492,15 @@ static bool decode_node(const o3e_node_t *n, const uint8_t *d, size_t avail,
             sink->val_str(ctx, "");
             return true;
         }
-        /* open3e decodes UTF-8 then strips NULs; the bytes pass through
-         * unchanged, so copying while dropping 0x00 is equivalent. */
+        /* The text ends at the first NUL. The device does not clear the rest
+         * of the field: behind the terminator a 40-byte circuit name (DID
+         * 628) carried leftovers of an earlier response, a VIN and control
+         * bytes, which dropping NULs alone glued onto the name. open3e cuts
+         * here as well since 0.7.13 (PR #417). */
         size_t o = 0;
-        for (size_t i = 0; i < n_av; i++) {
-            if (d[i] != 0x00) {
-                s[o++] = (char)d[i];
-            }
+        while (o < n_av && d[o] != 0x00) {
+            s[o] = (char)d[o];
+            o++;
         }
         s[o] = '\0';
         sink->val_str(ctx, s);
