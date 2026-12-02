@@ -245,10 +245,82 @@ static void *scan_calloc(size_t n, size_t size)
     return p ? p : calloc(n, size);   /* boards without PSRAM still work */
 }
 
+/* DIDs that drew no answer at all in the first pass, for the second.
+ *
+ * The scan waits UDS_SCAN_P2_MS (200 ms) per datapoint to get through a few
+ * thousand of them in minutes. An outdoor unit answers some datapoints in
+ * about 100 ms, and while it is busy that can run past 200 ms: two scans of
+ * the same plant found 182 and 174 datapoints there, and the second lost
+ * 2334, which Home Assistant kept reading fine (homesteffen, discussion
+ * #22). A datapoint a device does not have is refused within 25-45 ms
+ * (NRC 0x22/0x31), so silence means "too late", not "not there" -- and is
+ * worth asking again with the normal timeout. */
+static uint8_t retry_bits[DID_BITS];
+
+/* Bounds on the second pass. A device that ignores unknown datapoints
+ * instead of refusing them would otherwise cost a second per DID; five
+ * silent ones in a row end the pass. The count limit only caps the worst
+ * case: a backend gateway (0x6C3) answers in 170-280 ms, so far over a
+ * hundred of its datapoints miss the first pass, and 64 was too few. */
+#define SCAN_RETRY_MAX        256
+#define SCAN_RETRY_MAX_SILENT 5
+
+static void store_found(uint8_t idx, uint16_t did, size_t n)
+{
+    xSemaphoreTake(st_lock, portMAX_DELAY);
+    set_bit(found_bits[idx], did);
+    resp_len[idx][did] = (uint16_t)n;
+    ecus[idx].n_dids++;
+    xSemaphoreGive(st_lock);
+}
+
+static void retry_timeouts(uint8_t idx, uint16_t addr, unsigned n_timeouts)
+{
+    if (!n_timeouts) {
+        return;
+    }
+    if (n_timeouts > SCAN_RETRY_MAX) {
+        ESP_LOGW(TAG, "0x%03X: %u datapoint(s) without any answer, too many to "
+                 "ask again", addr, n_timeouts);
+        return;
+    }
+    unsigned found = 0, silent = 0;
+    for (uint16_t did = SCAN_DID_FIRST; did <= SCAN_DID_LAST && !abort_req; did++) {
+        if (!get_bit(retry_bits, did)) {
+            continue;
+        }
+        size_t n = 0;
+        wait_for_bus();
+        uds_result_t r = can_read_did(addr, did, scan_buf, ISOTP_MAX_PAYLOAD, &n,
+                                      UDS_P2_MS);
+        /* Progress for /api/status ("stalledMs"): up to a minute of second
+         * tries must not look like a hung scan. */
+        xSemaphoreTake(st_lock, portMAX_DELAY);
+        st.cur_did = did;
+        st.last_progress_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        xSemaphoreGive(st_lock);
+        if (r.err == UDS_OK) {
+            store_found(idx, did, n);
+            found++;
+            silent = 0;
+        } else if (r.err == UDS_ERR_TIMEOUT && ++silent >= SCAN_RETRY_MAX_SILENT) {
+            ESP_LOGW(TAG, "0x%03X: stopped asking again after %u silent datapoints",
+                     addr, silent);
+            break;
+        } else if (r.err != UDS_ERR_TIMEOUT) {
+            silent = 0;
+        }
+    }
+    ESP_LOGI(TAG, "0x%03X: %u of %u datapoint(s) without an answer found on "
+             "the second try", addr, found, n_timeouts);
+}
+
 static void scan_dids_of(uint8_t idx, scan_mode_t mode)
 {
     size_t n;
     uint16_t addr;
+    unsigned n_timeouts = 0;
+    memset(retry_bits, 0, sizeof(retry_bits));
     xSemaphoreTake(st_lock, portMAX_DELAY);
     addr = ecus[idx].addr;
     st.cur_ecu = idx;
@@ -282,9 +354,13 @@ static void scan_dids_of(uint8_t idx, scan_mode_t mode)
             set_bit(found_bits[idx], did);
             resp_len[idx][did] = (uint16_t)n;
             ecus[idx].n_dids++;
+        } else if (r.err == UDS_ERR_TIMEOUT) {
+            set_bit(retry_bits, did);
+            n_timeouts++;
         }
         xSemaphoreGive(st_lock);
     }
+    retry_timeouts(idx, addr, n_timeouts);
 }
 
 /* A rescan must not throw away names the user gave the devices, so the old
