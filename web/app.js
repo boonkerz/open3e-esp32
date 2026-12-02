@@ -3155,8 +3155,19 @@ function buildPlantSvg(p) {
   /* heating water: flow at the bottom towards the consumers, return along
      the right and the top back into the condenser; drawn in flow direction
      so the animation runs the right way */
-  svg.append(svPipe("M640,260 H960", "flow"));
-  svg.append(svPipe("M960,260 V160 H640", "ret"));
+  /* Behind the diverter valve (x 680) each way is its own piece of pipe,
+     marked like the boiler's, so only the one in use moves. The hot water
+     return joins the top line at x 782. */
+  const leg = (d, cls, which) => {
+    const n = svPipe(d, cls);
+    n.dataset.leg = which;
+    n.classList.add(`leg-${which}`);   /* the firmware stops a way by this class */
+    return n;
+  };
+  svg.append(svPipe("M640,260 H680", "flow"));
+  svg.append(leg("M680,260 H960", "flow", "hk"));
+  svg.append(leg("M960,260 V160 H782", "ret", "hk"));
+  svg.append(svPipe("M782,160 H640", "ret"));
 
   g("outside", svSensor(110, 175, false), V("outside", 110, 160), L(110, 196, "Außen"));
 
@@ -3188,8 +3199,8 @@ function buildPlantSvg(p) {
      out to the return line, so the picture shows where the one pump's water
      goes when hot water is being made. */
   g("dhw",
-    svPipe("M680,250 V221 H718", "flow"),
-    svPipe("M756,221 H782 V162", "ret"),
+    leg("M680,250 V221 H718", "flow", "dhw"),
+    leg("M756,221 H782 V162", "ret", "dhw"),
     svTank(720, 196, 34, 50), L(737, 176, "Warmwasser"), V("dhw", 737, 190));
   g("heater", svHeater(820, 218), L(820, 176, "Heizstab"), V("heater", 820, 190));
   g("buffer", svTank(864, 196, 34, 50), L(881, 176, "Puffer"), V("buf", 881, 190));
@@ -3231,7 +3242,7 @@ function plantFlow() {
   /* The flame burns while the burner modulates; unknown leaves it lit. */
   const flame = svg.querySelector(".flame");
   if (flame && plantLiveNum.mod !== undefined) flame.classList.toggle("out", !(plantLiveNum.mod > 0));
-  /* Boiler: 0 heating, 1 in between, 2 hot water. Unknown: both move. */
+  /* 0 heating, 1 in between, 2 hot water. Unknown: both move. */
   const pos = plantLiveNum.divert;
   if (pos === 0 || pos === 2) {
     for (const n of svg.querySelectorAll(`[data-leg="${pos === 0 ? "dhw" : "hk"}"]`)) n.classList.remove("run");
@@ -3727,6 +3738,13 @@ async function plantLiveLoop() {
           if (t) { t.textContent = plantLive[s.id]; t.classList.remove("stale"); }
           if (s.id === "comp" || s.id === "pump" || s.id === "divert" || s.id === "mod") {
             plantLiveNum[s.id] = plantNumber(s, r.value);
+            /* A boiler's valve reports positions 0, 1, 2 (its slot has a
+               map); a heat pump's a percentage, 0 % heating and 100 % hot
+               water, which maps onto the same three. */
+            const dv = plantLiveNum.divert;
+            if (s.id === "divert" && !s.map && dv !== undefined) {
+              plantLiveNum.divert = dv <= 0 ? 0 : dv >= 100 ? 2 : 1;
+            }
             plantFlow();
           }
         } catch {

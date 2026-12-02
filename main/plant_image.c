@@ -182,11 +182,20 @@ static bool render_live(bool *comp_running, bool *pump_running, int *valve, int 
         if (v && strcmp(jid->valuestring, "mod") == 0 && slot_number(v, NULL, &x)) {
             *burner = x > 0;
         }
-        /* Positions rather than a percentage: the slot carries a map then. */
-        if (v && strcmp(jid->valuestring, "divert") == 0
-            && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(slot, "map"))
-            && slot_number(v, NULL, &x)) {
-            *valve = (int)x;
+        /* A boiler's valve reports positions 0, 1, 2 and its slot carries a
+         * map for them. A heat pump's reports a percentage (1842
+         * CurrentPosition): 0 % is the heating circuit, 100 % the hot water
+         * coil, anything between moves both, so it maps onto the same
+         * three positions. */
+        if (v && strcmp(jid->valuestring, "divert") == 0) {
+            const cJSON *jf = cJSON_GetObjectItemCaseSensitive(slot, "f");
+            if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(slot, "map"))) {
+                if (slot_number(v, NULL, &x)) {
+                    *valve = (int)x;
+                }
+            } else if (slot_number(v, cJSON_IsString(jf) ? jf->valuestring : NULL, &x)) {
+                *valve = x <= 0 ? 0 : x >= 100 ? 2 : 1;
+            }
         }
         cJSON_Delete(v);
     }
