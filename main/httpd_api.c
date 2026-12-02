@@ -13,6 +13,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_rom_crc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -106,6 +107,74 @@ static esp_err_t send_json(httpd_req_t *r, const char *json)
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     return httpd_resp_sendstr(r, json);
+}
+
+/* Revalidation by content. Files and the name list are sent "no-cache", so a
+ * browser asks again every time -- and with an ETag the answer to a repeat is
+ * an empty 304 instead of the whole body. That is what made the interface
+ * slow over a slow LTE uplink (NerdyProjects, PR #17): 130 KB of names and
+ * 75 KB of interface on every load, for content that changes with an update.
+ *
+ * `etag` must stay valid until the response is sent; the server keeps the
+ * pointer, not a copy. */
+static bool etag_fresh(httpd_req_t *r, const char *etag)
+{
+    char have[96];
+    if (httpd_req_get_hdr_value_str(r, "If-None-Match", have, sizeof(have)) != ESP_OK) {
+        return false;
+    }
+    return strstr(have, etag) != NULL;
+}
+
+static esp_err_t send_not_modified(httpd_req_t *r, const char *etag)
+{
+    httpd_resp_set_status(r, "304 Not Modified");
+    httpd_resp_set_hdr(r, "ETag", etag);
+    httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
+    return httpd_resp_send(r, NULL, 0);
+}
+
+/* Collects small pieces into one chunk per TCP segment or so. One chunk per
+ * datapoint name meant about 3000 chunks for the name list, each with its own
+ * framing and its own trip through lwIP: 2 s on the local network, far more
+ * over a link with a long round trip. */
+typedef struct {
+    httpd_req_t *r;
+    size_t       len;
+    bool         failed;
+    char         buf[1400];
+} chunker_t;
+
+static void chunker_add(chunker_t *c, const char *s, size_t n)
+{
+    if (c->failed) {
+        return;
+    }
+    if (c->len + n > sizeof(c->buf)) {
+        if (c->len && httpd_resp_send_chunk(c->r, c->buf, c->len) != ESP_OK) {
+            c->failed = true;
+            return;
+        }
+        c->len = 0;
+        if (n > sizeof(c->buf)) {
+            c->failed = httpd_resp_send_chunk(c->r, s, n) != ESP_OK;
+            return;
+        }
+    }
+    memcpy(c->buf + c->len, s, n);
+    c->len += n;
+}
+
+static esp_err_t chunker_end(chunker_t *c)
+{
+    if (!c->failed && c->len &&
+        httpd_resp_send_chunk(c->r, c->buf, c->len) != ESP_OK) {
+        c->failed = true;
+    }
+    if (c->failed) {
+        return ESP_FAIL;
+    }
+    return httpd_resp_send_chunk(c->r, NULL, 0);
 }
 
 static esp_err_t send_err(httpd_req_t *r, int code, const char *msg)
@@ -838,9 +907,39 @@ static esp_err_t h_em380(httpd_req_t *r)
  * the resident index, so it costs no heap. */
 static esp_err_t h_names(httpd_req_t *r)
 {
+    /* The ETag is a checksum over every name it would send, so it changes
+     * exactly when the list does -- with the database, or with a firmware
+     * that brings other German labels -- and costs a pass over RAM. */
+    uint32_t crc = 0;
+    for (size_t i = 0; i < o3e_db_count(); i++) {
+        const o3e_dp_entry_t *e = o3e_db_at(i);
+        const char *name = o3e_db_name(e);
+        const char *de = o3e_db_name_de(i);
+        if (e && name) {
+            crc = esp_rom_crc32_le(crc, (const uint8_t *)&e->did, sizeof(e->did));
+            crc = esp_rom_crc32_le(crc, (const uint8_t *)name, strlen(name) + 1);
+        }
+        if (de) {
+            crc = esp_rom_crc32_le(crc, (const uint8_t *)de, strlen(de) + 1);
+        }
+    }
+    char etag[24];
+    snprintf(etag, sizeof(etag), "\"n%08lx\"", (unsigned long)crc);
+    if (etag_fresh(r, etag)) {
+        return send_not_modified(r, etag);
+    }
+
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
-    send_chunk_str(r, "{\"n\":{");
+    httpd_resp_set_hdr(r, "ETag", etag);
+
+    /* On the heap: the server task's stack has other uses. */
+    chunker_t *c = calloc(1, sizeof(*c));
+    if (!c) {
+        return send_err(r, 500, "out of memory");
+    }
+    c->r = r;
+    chunker_add(c, "{\"n\":{", 6);
 
     char part[192];
     for (size_t i = 0; i < o3e_db_count(); i++) {
@@ -851,11 +950,11 @@ static esp_err_t h_names(httpd_req_t *r)
         }
         int n = snprintf(part, sizeof(part), "%s\"%u\":\"%s\"",
                          i ? "," : "", e->did, name);
-        if (n > 0 && httpd_resp_send_chunk(r, part, n) != ESP_OK) {
-            return ESP_FAIL;
+        if (n > 0) {
+            chunker_add(c, part, (size_t)n < sizeof(part) ? (size_t)n : sizeof(part) - 1);
         }
     }
-    send_chunk_str(r, "},\"de\":{");
+    chunker_add(c, "},\"de\":{", 8);
     bool first = true;
     for (size_t i = 0; i < o3e_db_count(); i++) {
         const o3e_dp_entry_t *e = o3e_db_at(i);
@@ -866,12 +965,14 @@ static esp_err_t h_names(httpd_req_t *r)
         int n = snprintf(part, sizeof(part), "%s\"%u\":\"%s\"",
                          first ? "" : ",", e->did, de);
         first = false;
-        if (n > 0 && httpd_resp_send_chunk(r, part, n) != ESP_OK) {
-            return ESP_FAIL;
+        if (n > 0) {
+            chunker_add(c, part, (size_t)n < sizeof(part) ? (size_t)n : sizeof(part) - 1);
         }
     }
-    send_chunk_str(r, "}}");
-    return httpd_resp_send_chunk(r, NULL, 0);
+    chunker_add(c, "}}", 2);
+    esp_err_t err = chunker_end(c);
+    free(c);
+    return err;
 }
 
 /* What the broadcast channel has announced, newest activity first. Each entry
@@ -2734,6 +2835,23 @@ static esp_err_t serve_file(httpd_req_t *r, const char *uri)
         return ESP_FAIL;
     }
 
+    /* ETag from the content itself: the files are replaced by updates and
+     * by single-file uploads, neither of which a version number tracks.
+     * Reading them twice from flash is cheap next to sending them. */
+    char chunk[1024];
+    size_t n;
+    uint32_t crc = 0;
+    while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+        crc = esp_rom_crc32_le(crc, (const uint8_t *)chunk, n);
+    }
+    char etag[24];
+    snprintf(etag, sizeof(etag), "\"f%08lx\"", (unsigned long)crc);
+    if (etag_fresh(r, etag)) {
+        fclose(f);
+        return send_not_modified(r, etag);
+    }
+    rewind(f);
+
     httpd_resp_set_type(r, mime_of(path));
     if (gzipped) {
         httpd_resp_set_hdr(r, "Content-Encoding", "gzip");
@@ -2742,9 +2860,8 @@ static esp_err_t serve_file(httpd_req_t *r, const char *uri)
      * UI itself, and a browser holding on to the previous app.js makes an
      * update look like it did not take. The files are a few KiB. */
     httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(r, "ETag", etag);
 
-    char chunk[1024];
-    size_t n;
     while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
         if (httpd_resp_send_chunk(r, chunk, n) != ESP_OK) {
             fclose(f);
