@@ -15,8 +15,9 @@
 #include "app_config.h"
 #include "can_port.h"
 #include "collect.h"
+#include "derived.h"
 #include "em380.h"
-#include "ha_disco.h"
+#include "mqtt_pub.h"
 #include "o3e_codec.h"
 #include "o3e_db.h"
 
@@ -231,7 +232,7 @@ bool poller_reload(void)
     /* The selection file also carries the energy-meter frames. */
     em380_reload();
     collect_reload();
-    ha_disco_publish_all();
+    mqtt_pub_announce_discovery();
     return true;
 }
 
@@ -292,6 +293,7 @@ static void poll_one(point_t *p)
         ESP_LOGD(TAG, "0x%03X.%u: %s", p->ecu, p->did, uds_strerror(r));
         return;
     }
+    derived_feed(p->ecu, p->did, p->codec, poll_buf, n);
     if (mqtt_pub_value(p->topic, p->codec, poll_buf, n, p->mode, p->retain)) {
         stats.published++;
         if (p->retain) {

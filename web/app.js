@@ -1698,6 +1698,7 @@ async function loadSettings() {
   $("mq-format").value = s.mqtt.format;
   $("mq-cmnd").value = s.mqtt.cmndTopic;
   $("ha-on").checked = s.mqtt.haDiscovery;
+  $("ha-per-ecu").checked = !!s.mqtt.haPerEcu;
   $("ha-prefix").value = s.mqtt.haPrefix;
   const wg = s.wireguard || {};
   $("wg-enabled").checked = !!wg.enabled;
@@ -1801,6 +1802,7 @@ async function saveSettings() {
       format: $("mq-format").value,
       cmndTopic: $("mq-cmnd").value,
       haDiscovery: $("ha-on").checked,
+      haPerEcu: $("ha-per-ecu").checked,
       haPrefix: $("ha-prefix").value,
     },
     ...(CAPS["card-wg"] === false ? {} : { wireguard: {
@@ -2689,7 +2691,7 @@ const PLANT_PROBE = [
       284, 286, 288, 290, 1415, 1416, 1417, 1418, 933, 934, 935, 936, 627, 628, 629, 630,
       318, 376, 1043, 273, 275, 381, 386, 491, 1044,
       2574, 2340, 2352, 2487, 2342, 2611, 2498, 2850, 2486, 2494,
-      952, 1549, 1238, 1660, 377].map((did) => ({ role: "indoor", did })),
+      952, 1549, 1238, 1660, 377, 2623].map((did) => ({ role: "indoor", did })),
   /* outdoor: refrigerant circuit */
   ...[2346, 2569, 2568, 2570, 2342, 321, 322, 324, 325, 1772, 2334, 2333, 320, 355,
       388, 389, 390, 391, 1773, 1775, 1776, 374, 2884, 2885, 377]
@@ -2841,6 +2843,9 @@ function derivePlant() {
        refrigerant circuit for the moment, its seasonal factor for the year. */
     cop: has("indoor", 2494) && has("indoor", 2486),
     jaz: has("indoor", 2625),
+    /* Cooling has its own seasonal factor; shown only where the unit has
+       cooled this year, which the probe tells (homesteffen, discussion #30). */
+    jazCool: has("indoor", 2623) && ((plantVal("indoor", 2623) || {}).CurrentYear || 0) > 0,
     /* A gas boiler counts its consumption in m³, heating and hot water apart. */
     gas: has("indoor", 544),
     gasDhw: has("indoor", 545),
@@ -3032,6 +3037,7 @@ function plantSlots(p) {
      `op` -- for the COP the same two values as Wärme and elektrisch. */
   add("cop", "indoor", 2494, { did2: 2486, op: "div", unit: "", d: 1, part: "cop" });
   add("jaz", "indoor", 2625, { f: "CurrentYear", unit: "", d: 1, part: "jaz" });
+  add("jazc", "indoor", 2623, { f: "CurrentYear", unit: "", d: 1, part: "jazc" });
   if (p.gasDhw) add("gas", "indoor", 544, { f: "Today", did2: 545, f2: "Today", op: "add", unit: "m³", d: 1, part: "gas" });
   else add("gas", "indoor", 544, { f: "Today", unit: "m³", d: 1, part: "gas" });
   /* A boiler has no return sensor of its own; the flow meter measures the
@@ -3076,7 +3082,7 @@ function plantParts(p) {
     fan1: p.fans >= 1, fan2: p.fans >= 2, evap: !p.boiler, evapT: p.evaporator, eev: p.eev > 0,
     fourway: p.fourWay, comp: !p.boiler, comprps: p.compressorRps, suction: p.suction,
     discharge: p.discharge, oil: p.oil, heatkw: p.heatPower, elw: p.elPower,
-    cop: !p.boiler && p.cop, jaz: !p.boiler && p.jaz, gas: p.boiler && p.gas,
+    cop: !p.boiler && p.cop, jaz: !p.boiler && p.jaz, jazc: !p.boiler && p.jazCool, gas: p.boiler && p.gas,
     water: true, bret: p.boiler && p.returnSensor, pump: p.pump, press: p.pressure, massflow: p.flowSensor,
     dhw: p.dhw, heater: p.heater, buffer: p.buffer.length > 0,
     circ: p.circulation, divert: !!p.diverter,
@@ -3210,6 +3216,7 @@ function buildPlantSvg(p) {
   g("heatkw", V("heatkw", 585, 180, "end"), L(585, 194, "Wärme", "end"));
   g("elw", V("elw", 585, 215, "end"), L(585, 229, "elektrisch", "end"));
   g("jaz", V("jaz", 585, 250, "end"), L(585, 264, "JAZ dieses Jahr", "end"));
+  g("jazc", V("jazc", 585, 285, "end"), L(585, 299, "JAZ Kühlen", "end"));
 
   /* Whatever sits on the return line is labelled above it: the room between
      the two water lines belongs to the tanks and the heater. */
@@ -3992,8 +3999,10 @@ async function plantHaCard(btn) {
     lines.push("elements:");
     for (const s of plantActiveSlots()) {
       const t = svg.querySelector(`#pv-${s.id}`);
-      /* A computed value has no sensor in Home Assistant to show. */
-      if (!t || s.did2) continue;
+      /* A computed value has no datapoint sensor; the COP has one of its own,
+         announced by the firmware with this entity id (ha_disco.c). */
+      const entity = s.id === "cop" ? `sensor.${slug(base)}_cop` : (s.did2 ? null : plantHaEntity(s));
+      if (!t || !entity) continue;
       const anchor = t.getAttribute("text-anchor");
       /* percentages of the picture, whatever its viewBox */
       const [, , vbW, vbH] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
@@ -4002,9 +4011,9 @@ async function plantHaCard(btn) {
       if (anchor === "start") left += 3;
       if (anchor === "end") left -= 3;
       lines.push(`  - type: state-label`,
-                 `    entity: ${plantHaEntity(s)}`);
+                 `    entity: ${entity}`);
       /* Home Assistant appends a unit only where the database has one. */
-      if (s.unit && !(await plantHaHasUnit(s))) lines.push(`    suffix: " ${s.unit}"`);
+      if (s.unit && !s.did2 && !(await plantHaHasUnit(s))) lines.push(`    suffix: " ${s.unit}"`);
       lines.push(
                  `    style:`,
                  `      top: ${top.toFixed(1)}%`,

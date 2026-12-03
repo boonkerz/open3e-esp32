@@ -1849,6 +1849,8 @@ static esp_err_t h_export(httpd_req_t *r)
     o3e_buf_add_json_str(&b, mq.cmnd_topic);
     o3e_buf_adds(&b, ", \"haDiscovery\": ");
     o3e_buf_adds(&b, mq.ha_discovery ? "true" : "false");
+    o3e_buf_adds(&b, ", \"haPerEcu\": ");
+    o3e_buf_adds(&b, mq.ha_per_ecu ? "true" : "false");
     o3e_buf_adds(&b, ", \"haPrefix\": ");
     o3e_buf_add_json_str(&b, mq.ha_prefix);
 
@@ -2038,6 +2040,9 @@ static bool import_apply(const cJSON *root, char *err, size_t err_sz)
         if (cJSON_IsBool(v = cJSON_GetObjectItem(jm, "haDiscovery"))) {
             m.ha_discovery = cJSON_IsTrue(v);
         }
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jm, "haPerEcu"))) {
+            m.ha_per_ecu = cJSON_IsTrue(v);
+        }
         copy_str(jm, "host", m.host, sizeof(m.host));
         copy_str(jm, "user", m.user, sizeof(m.user));
         copy_str(jm, "pass", m.pass, sizeof(m.pass));
@@ -2177,6 +2182,8 @@ static esp_err_t h_settings_get(httpd_req_t *r)
     o3e_buf_add_json_str(&b, mq.cmnd_topic);
     o3e_buf_adds(&b, ", \"haDiscovery\": ");
     o3e_buf_adds(&b, mq.ha_discovery ? "true" : "false");
+    o3e_buf_adds(&b, ", \"haPerEcu\": ");
+    o3e_buf_adds(&b, mq.ha_per_ecu ? "true" : "false");
     o3e_buf_adds(&b, ", \"haPrefix\": ");
     o3e_buf_add_json_str(&b, mq.ha_prefix);
 
@@ -2387,6 +2394,11 @@ static esp_err_t h_settings_put(httpd_req_t *r)
         if (cJSON_IsBool(v = cJSON_GetObjectItem(jm, "haDiscovery"))) {
             mq.ha_discovery = cJSON_IsTrue(v);
         }
+        /* Reconnecting below republishes discovery, and the new device
+         * block moves the entities; their unique_ids stay the same. */
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jm, "haPerEcu"))) {
+            mq.ha_per_ecu = cJSON_IsTrue(v);
+        }
         if (ha_was && !mq.ha_discovery) {
             ha_disco_clear_all();
         }
@@ -2495,7 +2507,7 @@ static esp_err_t h_settings_put(httpd_req_t *r)
          * entity, so the announcement has to follow the change rather than
          * wait for the next broker reconnect. */
         if (memcmp(contacts_was, sys.contact, sizeof(contacts_was)) != 0) {
-            ha_disco_publish_all();
+            mqtt_pub_announce_discovery();
         }
         /* Takes effect immediately: enabling only installs a receive filter. */
         if (em_was != sys.em380_enabled) {

@@ -239,6 +239,7 @@ void mqtt_cfg_get(mqtt_cfg_t *out)
                    MQTT_DEFAULTS.ha_prefix);
     out->enabled = nvs_get_u8_or(h, "mq_on", 0) != 0;
     out->ha_discovery = nvs_get_u8_or(h, "ha_on", 1) != 0;
+    out->ha_per_ecu = nvs_get_u8_or(h, "ha_ecu", 0) != 0;
     nvs_close(h);
 }
 
@@ -270,6 +271,7 @@ bool mqtt_cfg_set(const mqtt_cfg_t *in)
     nvs_set_str(h, "ha_prefix", in->ha_prefix[0] ? in->ha_prefix : "homeassistant");
     nvs_set_u8(h, "mq_on", in->enabled ? 1 : 0);
     nvs_set_u8(h, "ha_on", in->ha_discovery ? 1 : 0);
+    nvs_set_u8(h, "ha_ecu", in->ha_per_ecu ? 1 : 0);
     bool ok = nvs_commit(h) == ESP_OK;
     nvs_close(h);
     return ok;

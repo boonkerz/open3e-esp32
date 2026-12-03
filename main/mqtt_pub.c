@@ -38,6 +38,7 @@ static TaskHandle_t ctl_task_h;
  * the MQTT client's own event callback. */
 #define CTL_RESTART   (1u << 0)
 #define CTL_ANNOUNCE  (1u << 1)
+#define CTL_DISCO     (1u << 2)
 
 static bool ctl_notify(uint32_t bits);
 
@@ -388,6 +389,13 @@ static void mqtt_ctl_task(void *arg)
                 xTaskCreate(status_push_task, "mqttstatus", 3072, NULL, 3, &status_task_h);
             }
         }
+        /* Discovery alone, for a changed selection. Not done by the caller:
+         * poller_reload() runs in app_main at boot with a 6 KiB stack, and
+         * once the broker answered that early the walk overflowed it -- a
+         * reboot loop on a gateway with per-unit devices switched on. */
+        if ((what & CTL_DISCO) && !(what & CTL_ANNOUNCE)) {
+            ha_disco_publish_all();
+        }
         if (what & CTL_RESTART) {
             ESP_LOGI(TAG, "applying new settings");
             mqtt_pub_stop();
@@ -404,6 +412,13 @@ static bool ctl_notify(uint32_t bits)
     }
     xTaskNotify(ctl_task_h, bits, eSetBits);
     return true;
+}
+
+void mqtt_pub_announce_discovery(void)
+{
+    if (client) {
+        ctl_notify(CTL_DISCO);
+    }
 }
 
 void mqtt_pub_restart(void)

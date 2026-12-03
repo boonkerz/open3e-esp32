@@ -32,6 +32,9 @@ typedef struct {
 bool mqtt_pub_start(void);
 void mqtt_pub_stop(void);
 void mqtt_pub_restart(void);      /* after a settings change */
+/* Republish Home Assistant discovery from the MQTT control task, which has
+ * the stack for it; callable from any task. */
+void mqtt_pub_announce_discovery(void);
 void mqtt_pub_stats(mqtt_stats_t *out);
 bool mqtt_pub_connected(void);
 /* True once a client object exists, independent of whether it is connected.

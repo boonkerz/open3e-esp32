@@ -10,7 +10,8 @@ Druck, Durchfluss, Warmwasserspeicher, Heizstab, Puffer und Heizkreise.
 **Effizienz.** Neben dem Verflüssiger stehen der **COP jetzt**, Wärme (2494)
 geteilt durch elektrische Leistung (2486) des Kältekreises, und die
 **Jahresarbeitszahl** des laufenden Jahres für Heizen und Warmwasser (2625
-`CurrentYear`). Beides sind Werte der Anlage selbst: Die Wärme rechnet sie
+`CurrentYear`); hat die Anlage in diesem Jahr gekühlt, dazu die
+**JAZ Kühlen** (2623, erscheint nach „Anlage erkennen“). Beides sind Werte der Anlage selbst: Die Wärme rechnet sie
 aus Durchfluss und Spreizung, der Strom ist der des Kältekreises ohne
 Umwälzpumpen und Steuerung. Ein eigener Stromzähler vor der Wärmepumpe
 ergibt meist einen etwas niedrigeren Wert. Steht der Verdichter, zeigt der

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "cJSON.h"
 #include "esp_log.h"
@@ -12,6 +13,7 @@
 
 #include "app_config.h"
 #include "contact.h"
+#include "derived.h"
 #include "hold.h"
 #include "mqtt_pub.h"
 #include "o3e_codec.h"
@@ -128,11 +130,137 @@ static const char *device_class_for(const char *unit)
     return NULL;
 }
 
+/* The unit as Home Assistant spells it. It checks the unit against the
+ * device class and drops the whole entity on a mismatch: the database writes
+ * "l/h", volume_flow_rate accepts only "L/h", so the flow of a heat pump
+ * (1043 AllengraSensor) never appeared. */
+static const char *ha_unit(const char *unit)
+{
+    if (strcmp(unit, "l/h") == 0)   return "L/h";
+    if (strcmp(unit, "l/min") == 0) return "L/min";
+    return unit;
+}
+
 static void device_id(char *out, size_t out_sz)
 {
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
     snprintf(out, out_sz, "open3e_%02x%02x%02x", mac[3], mac[4], mac[5]);
+}
+
+/* The device the entities of the datapoint being walked belong to. Set once
+ * per selection entry by ha_disco_walk_selection(), read by the two
+ * publishers below; the walk runs in one task, start to end. */
+static struct {
+    bool per_ecu;
+    char id[48];
+    char name[CFG_TOPIC_MAX + 48];
+    char model[40];
+    char sw[40];
+} s_dev;
+
+/* A name for a control unit nobody has named: what it is, from the
+ * DeviceProperty the scan read off the bus. */
+static const char *ecu_role_name(const char *prop)
+{
+    if (strcmp(prop, "HPMUMASTER") == 0) return "Wärmepumpe";
+    if (strcmp(prop, "VCMU") == 0)       return "Außeneinheit";
+    if (strncmp(prop, "EMCU", 4) == 0)   return "Vitocharge";
+    if (strcmp(prop, "HMUMASTER") == 0)  return "Wärmeerzeuger";
+    if (strcmp(prop, "BCU") == 0)        return "Brenner";
+    if (strcmp(prop, "EHCU") == 0)       return "Heizstab";
+    if (strcmp(prop, "HMI") == 0)        return "Bedienteil";
+    return NULL;
+}
+
+/* Fill s_dev for one control unit from the scan result: its own key, the
+ * name the user gave it in the system tab (else its role, else its
+ * address), and model and software from the bus. The base topic goes in
+ * front so two gateways' heat pumps stay apart. */
+static void ecu_device_prepare(const mqtt_cfg_t *cfg, const char *dev_id,
+                               const cJSON *sys, uint16_t ecu)
+{
+    s_dev.per_ecu = cfg->ha_per_ecu;
+    if (!s_dev.per_ecu) {
+        return;
+    }
+    char hex[8];
+    snprintf(hex, sizeof(hex), "0x%03x", ecu);
+    snprintf(s_dev.id, sizeof(s_dev.id), "%s_%03x", dev_id, ecu);
+    const char *name = NULL, *prop = "", *sw = "";
+    const cJSON *dev;
+    cJSON_ArrayForEach(dev, cJSON_GetObjectItem(sys, "devices")) {
+        const cJSON *addr = cJSON_GetObjectItem(dev, "addr");
+        if (!cJSON_IsNumber(addr) || (uint16_t)addr->valuedouble != ecu) {
+            continue;
+        }
+        const cJSON *j;
+        if (cJSON_IsString(j = cJSON_GetObjectItem(dev, "name")) && j->valuestring[0]
+            && strcasecmp(j->valuestring, hex) != 0) {
+            name = j->valuestring;
+        }
+        if (cJSON_IsString(j = cJSON_GetObjectItem(dev, "prop"))) {
+            prop = j->valuestring;
+        }
+        if (cJSON_IsString(j = cJSON_GetObjectItem(dev, "sw"))) {
+            sw = j->valuestring;
+        }
+        break;
+    }
+    if (!name) {
+        name = ecu_role_name(prop);
+    }
+    const char *base = cfg->base_topic[0] ? cfg->base_topic : "open3e";
+    if (name) {
+        snprintf(s_dev.name, sizeof(s_dev.name), "%s %s", base, name);
+    } else {
+        snprintf(s_dev.name, sizeof(s_dev.name), "%s %s", base, hex);
+    }
+    snprintf(s_dev.model, sizeof(s_dev.model), "%s", prop[0] ? prop : hex);
+    snprintf(s_dev.sw, sizeof(s_dev.sw), "%s", sw);
+}
+
+/* The "device" member of a datapoint's config. Sensors describe the device
+ * in full; controls only name it, since a sensor of the same datapoint
+ * always comes first. */
+static void add_device(o3e_buf_t *b, const mqtt_cfg_t *cfg, const char *dev_id,
+                       bool full)
+{
+    o3e_buf_adds(b, ", \"device\": {\"identifiers\": [");
+    if (!s_dev.per_ecu) {
+        o3e_buf_add_json_str(b, dev_id);
+        if (!full) {
+            o3e_buf_adds(b, "]}");
+            return;
+        }
+        o3e_buf_adds(b, "], \"manufacturer\": \"Viessmann\", \"model\": \"E3 via open3e\""
+                        ", \"name\": ");
+        /* The base topic, because one household can run more than one of
+         * these -- one on the storage bus, one on the ventilation unit -- and
+         * two devices both called "open3e Gateway" are told apart only by a
+         * MAC address. */
+        o3e_buf_add_json_str(b, cfg->base_topic[0] ? cfg->base_topic : "open3e Gateway");
+        o3e_buf_adds(b, ", \"sw_version\": ");
+        o3e_buf_add_json_str(b, o3e_db_version());
+        o3e_buf_adds(b, "}");
+        return;
+    }
+    o3e_buf_add_json_str(b, s_dev.id);
+    if (!full) {
+        o3e_buf_adds(b, "]}");
+        return;
+    }
+    o3e_buf_adds(b, "], \"manufacturer\": \"Viessmann\", \"model\": ");
+    o3e_buf_add_json_str(b, s_dev.model);
+    o3e_buf_adds(b, ", \"name\": ");
+    o3e_buf_add_json_str(b, s_dev.name);
+    if (s_dev.sw[0]) {
+        o3e_buf_adds(b, ", \"sw_version\": ");
+        o3e_buf_add_json_str(b, s_dev.sw);
+    }
+    o3e_buf_adds(b, ", \"via_device\": ");
+    o3e_buf_add_json_str(b, dev_id);
+    o3e_buf_adds(b, "}");
 }
 
 /* One config topic per published scalar. In JSON mode a value_template picks
@@ -316,7 +444,7 @@ static void publish_entity(const mqtt_cfg_t *cfg, const char *dev_id,
     }
     if (leaf && leaf->unit && leaf->unit[0]) {
         o3e_buf_adds(&b, ", \"unit_of_measurement\": ");
-        o3e_buf_add_json_str(&b, leaf->unit);
+        o3e_buf_add_json_str(&b, ha_unit(leaf->unit));
         const char *dc = device_class_for(leaf->unit);
         if (dc) {
             o3e_buf_adds(&b, ", \"device_class\": ");
@@ -336,17 +464,8 @@ static void publish_entity(const mqtt_cfg_t *cfg, const char *dev_id,
     o3e_buf_adds(&b, ", \"payload_available\": \"online\""
                      ", \"payload_not_available\": \"offline\"");
 
-    o3e_buf_adds(&b, ", \"device\": {\"identifiers\": [");
-    o3e_buf_add_json_str(&b, dev_id);
-    o3e_buf_adds(&b, "], \"manufacturer\": \"Viessmann\", \"model\": \"E3 via open3e\""
-                     ", \"name\": ");
-    /* The base topic, because one household can run more than one of these --
-     * one on the storage bus, one on the ventilation unit -- and two devices
-     * both called "open3e Gateway" are told apart only by a MAC address. */
-    o3e_buf_add_json_str(&b, cfg->base_topic[0] ? cfg->base_topic : "open3e Gateway");
-    o3e_buf_adds(&b, ", \"sw_version\": ");
-    o3e_buf_add_json_str(&b, o3e_db_version());
-    o3e_buf_adds(&b, "}}");
+    add_device(&b, cfg, dev_id, true);
+    o3e_buf_adds(&b, "}");
 
     if (!b.oom && b.buf) {
         pub_retained(topic, b.buf);
@@ -550,7 +669,7 @@ static void publish_control(const mqtt_cfg_t *cfg, const char *dev_id,
         o3e_buf_adds(&b, nums);
         if (leaf->unit && leaf->unit[0]) {
             o3e_buf_adds(&b, ", \"unit_of_measurement\": ");
-            o3e_buf_add_json_str(&b, leaf->unit);
+            o3e_buf_add_json_str(&b, ha_unit(leaf->unit));
         }
     }
 
@@ -560,9 +679,8 @@ static void publish_control(const mqtt_cfg_t *cfg, const char *dev_id,
     o3e_buf_add_json_str(&b, lwt);
     o3e_buf_adds(&b, ", \"payload_available\": \"online\""
                      ", \"payload_not_available\": \"offline\"");
-    o3e_buf_adds(&b, ", \"device\": {\"identifiers\": [");
-    o3e_buf_add_json_str(&b, dev_id);
-    o3e_buf_adds(&b, "]}}");
+    add_device(&b, cfg, dev_id, false);
+    o3e_buf_adds(&b, "}");
 
     if (!b.oom && b.buf) {
         pub_retained(topic, b.buf);
@@ -685,6 +803,70 @@ static void walk_leaves(const mqtt_cfg_t *cfg, const char *dev_id,
     }
 }
 
+/* The COP the gateway works out itself (derived.h), announced when both its
+ * datapoints are selected for Home Assistant, under the heat pump's device.
+ * Its entity id is given, sensor.<base>_cop, so the plant card can refer to
+ * it whatever the device is called; Home Assistant ignores the key where it
+ * does not know it. "-" on the topic is a standing compressor: unknown. */
+static void publish_cop(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
+{
+    char topic[320];
+    snprintf(topic, sizeof(topic), "%s/sensor/%s/cop/config", cfg->ha_prefix, dev_id);
+    if (clear) {
+        pub_retained(topic, "");
+        return;
+    }
+    char state[CFG_TOPIC_MAX + 8];
+    snprintf(state, sizeof(state), "%s/%s", cfg->base_topic, DERIVED_COP_TOPIC);
+    char eid[CFG_TOPIC_MAX + 16];
+    size_t o = (size_t)snprintf(eid, sizeof(eid), "sensor.");
+    bool sep = false;
+    for (const char *c = cfg->base_topic; *c && o + 2 < sizeof(eid); c++) {
+        char ch = *c;
+        if (ch >= 'A' && ch <= 'Z') {
+            ch = (char)(ch - 'A' + 'a');
+        }
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+            if (sep && o > 7) {
+                eid[o++] = '_';
+            }
+            eid[o++] = ch;
+            sep = false;
+        } else {
+            sep = true;
+        }
+    }
+    snprintf(eid + o, sizeof(eid) - o, "_cop");
+    char uid[64];
+    snprintf(uid, sizeof(uid), "%s_cop", dev_id);
+    char lwt[CFG_TOPIC_MAX + 8];
+    snprintf(lwt, sizeof(lwt), "%s/LWT", cfg->base_topic);
+
+    o3e_buf_t b;
+    o3e_buf_init(&b);
+    o3e_buf_adds(&b, "{\"name\": \"COP\", \"state_topic\": ");
+    o3e_buf_add_json_str(&b, state);
+    o3e_buf_adds(&b, ", \"unique_id\": ");
+    o3e_buf_add_json_str(&b, uid);
+    o3e_buf_adds(&b, ", \"default_entity_id\": ");
+    o3e_buf_add_json_str(&b, eid);
+    o3e_buf_adds(&b, ", \"value_template\": \"{{ value | float(None) }}\""
+                     ", \"state_class\": \"measurement\""
+                     ", \"suggested_display_precision\": 1"
+                     ", \"icon\": \"mdi:heat-pump-outline\""
+                     ", \"availability_topic\": ");
+    o3e_buf_add_json_str(&b, lwt);
+    o3e_buf_adds(&b, ", \"payload_available\": \"online\""
+                     ", \"payload_not_available\": \"offline\"");
+    add_device(&b, cfg, dev_id, true);
+    o3e_buf_adds(&b, "}");
+    if (!b.oom && b.buf) {
+        pub_retained(topic, b.buf);
+        n_sensors++;
+    }
+    o3e_buf_free(&b);
+}
+
 /* Both publishing and removal walk the same selection and the same codec
  * trees; only the payload differs. Keeping them in one function is what stops
  * removal from targeting topics publishing never created. */
@@ -711,7 +893,16 @@ static void ha_disco_walk_selection(bool clear)
     char dev_id[32];
     device_id(dev_id, sizeof(dev_id));
 
+    /* The scan result names and describes the control units; read once. */
+    cJSON *sys = NULL;
+    if (cfg.ha_per_ecu) {
+        char *sraw = app_config_read_file(CFG_SYSTEM_PATH);
+        sys = sraw ? cJSON_Parse(sraw) : NULL;
+        free(sraw);
+    }
+
     int count = 0;
+    uint16_t cop_heat_ecu = 0, cop_el_ecu = 0;
     const cJSON *it;
     cJSON_ArrayForEach(it, root) {
         /* Energy-meter frames live in the same file but have no ECU or DID. */
@@ -726,6 +917,11 @@ static void ha_disco_walk_selection(bool clear)
         uint16_t ecu = sel_u16(it, "ecu", 0);
         uint16_t did = sel_u16(it, "did", 0);
         uint16_t dlen = sel_u16(it, "len", 0);
+        if (did == DERIVED_COP_HEAT_DID) {
+            cop_heat_ecu = ecu;
+        } else if (did == DERIVED_COP_EL_DID) {
+            cop_el_ecu = ecu;
+        }
         const char *mode = sel_str(it, "mode");
         bool flat = mode && strcmp(mode, "flat") == 0;
 
@@ -735,6 +931,7 @@ static void ha_disco_walk_selection(bool clear)
         if (!node) {
             continue;
         }
+        ecu_device_prepare(&cfg, dev_id, sys, ecu);
 
         char state_topic[256];
         mqtt_pub_topic(state_topic, sizeof(state_topic), ecu, did, node->id, "",
@@ -756,6 +953,14 @@ static void ha_disco_walk_selection(bool clear)
         count++;
     }
     cJSON_Delete(root);
+
+    bool cop = !clear && cop_heat_ecu && cop_heat_ecu == cop_el_ecu;
+    if (cop) {
+        ecu_device_prepare(&cfg, dev_id, sys, cop_heat_ecu);
+    }
+    publish_cop(&cfg, dev_id, !cop);
+    cJSON_Delete(sys);
+    s_dev.per_ecu = false;
 
     /* Not datapoints, so the walk never reaches them -- announced separately. */
     ha_disco_grid(&cfg, dev_id, clear);

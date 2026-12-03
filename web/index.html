@@ -620,6 +620,11 @@
     <label><span>Discovery-Prefix</span><input type="text" id="ha-prefix" value="homeassistant"></label>
     <p class="hint" style="margin:0">Beim Abschalten werden die bereits gesendeten
       Discovery-Topics gelöscht, damit keine verwaisten Entitäten zurückbleiben.</p>
+    <label class="small"><input type="checkbox" id="ha-per-ecu"> Ein Gerät je Steuergerät
+      (Wärmepumpe, Außeneinheit, Vitocharge …)</label>
+    <p class="hint" style="margin:0">Benannt nach dem Namen im Reiter System, sonst nach
+      der Rolle. Entitäten, Verlauf und Statistik bleiben erhalten; Geräte-Automationen
+      und Bereiche des bisherigen Geräts müssen neu zugeordnet werden.</p>
   </div>
 
   <div class="card" id="card-wg">

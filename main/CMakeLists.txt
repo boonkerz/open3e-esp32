@@ -6,6 +6,7 @@ idf_component_register(
         "can_port.c"
         "collect.c"
         "crashlog.c"
+        "derived.c"
         "hold.c"
         "plant_image.c"
         "collect_parse.c"

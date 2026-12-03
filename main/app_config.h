@@ -61,6 +61,11 @@ typedef struct {
     char     cmnd_topic[CFG_TOPIC_MAX];   /* default "<base>/cmnd" */
     bool     enabled;
     bool     ha_discovery;
+    /* One Home Assistant device per control unit (heat pump, outdoor unit,
+     * Vitocharge ...) instead of one for the whole gateway. Off by default:
+     * switching it moves every entity into a new device, which breaks device
+     * automations and area assignments made on the old one. */
+    bool     ha_per_ecu;
     char     ha_prefix[CFG_TOPIC_MAX];    /* default "homeassistant" */
 } mqtt_cfg_t;
 

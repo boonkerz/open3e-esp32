@@ -99,6 +99,26 @@ und passender `device_class` direkt aus dem open3e-Codec. Beim Abschalten werden
 die Discovery-Topics wieder geleert, damit keine verwaisten Entitäten
 zurückbleiben.
 
+Standardmäßig hängen alle Entitäten an einem Gerät, das nach dem Basis-Topic
+heißt. Mit **Ein Gerät je Steuergerät** bekommt jedes Steuergerät ein eigenes
+HA-Gerät, etwa `open3e Wärmepumpe` (0x680), `open3e Außeneinheit` (0x68C) und
+`open3e Vitocharge` (0x6A1), mit Gerätetyp und Softwarestand aus dem Scan und
+dem Gateway als übergeordnetem Gerät. Hat ein Steuergerät im Reiter System
+einen eigenen Namen, wird der verwendet (`open3e Vitocal 250-A`). Netzladen,
+Kontakte und Anlagenbild bleiben am Gateway-Gerät. Beim Umschalten behalten
+die Entitäten ihre `unique_id` und damit Entitäts-ID, Verlauf und Statistik;
+Geräte-Automationen und die Bereichszuordnung des alten Geräts müssen neu
+gesetzt werden. Achtung: Der Name aus dem Reiter System ist zugleich der
+Platzhalter `{device}` in Topic-Formaten.
+
+**COP.** Stehen 2494 (Wärmeleistung Kältekreis) und 2486 (elektrische
+Leistung Kältekreis) mit HA-Häkchen in der Auswahl, rechnet das Gateway bei
+jedem Lesen den COP aus und veröffentlicht ihn retained auf `<Basis>/COP`,
+als Zahl mit zwei Nachkommastellen oder `-`, solange der Verdichter steht
+(in Home Assistant dann `unknown`, damit Mittelwerte nicht von Nullen
+verfälscht werden). Angemeldet wird er als `sensor.<Basis-Topic>_cop` beim
+Gerät der Wärmepumpe; die Karte aus dem Reiter *Anlage* zeigt ihn.
+
 Schreibbare Zahlen werden als `number` angemeldet, Aufzählungen als `select`.
 Die Spalte **Beschriftungen** macht aus einer nackten Zahl eine Auswahlliste
 (`0=zu, 1=offen`), die Spalte **Grenzen** (`10..60`) begrenzt den Bereich einer
