@@ -7,9 +7,21 @@ und Hochdruckseite (Temperatur und Druck), Öltemperatur, Vierwegeventil,
 Verflüssiger mit Wärme- und elektrischer Leistung, Pumpe, Vor- und Rücklauf,
 Druck, Durchfluss, Warmwasserspeicher, Heizstab, Puffer und Heizkreise.
 
+**Effizienz.** Neben dem Verflüssiger stehen der **COP jetzt**, Wärme (2494)
+geteilt durch elektrische Leistung (2486) des Kältekreises, und die
+**Jahresarbeitszahl** des laufenden Jahres für Heizen und Warmwasser (2625
+`CurrentYear`). Beides sind Werte der Anlage selbst: Die Wärme rechnet sie
+aus Durchfluss und Spreizung, der Strom ist der des Kältekreises ohne
+Umwälzpumpen und Steuerung. Ein eigener Stromzähler vor der Wärmepumpe
+ergibt meist einen etwas niedrigeren Wert. Steht der Verdichter, zeigt der
+COP „–".
+
 An einem **Gas-Brennwertgerät** (kein Verdichter, aber Brenner-Datenpunkte
 am Master) steht an Stelle des Kältekreises ein Kessel mit Modulation,
-Abgastemperatur, Gebläsedrehzahl, Brennerstarts und Brennerstunden, daneben
+Abgastemperatur, Gebläsedrehzahl, Brennerstarts, Brennerstunden und dem
+Gasverbrauch von heute (544 und 545 `Today`, Heizen und Warmwasser
+zusammen, in m³; ein Wirkungsgrad lässt sich ohne Wärmemengenzähler nicht
+bilden), daneben
 die gedämpfte Außentemperatur; die Sensoren der Wasserseite stehen dort, wo
 sie im Gerät sitzen. Gebaut nach den Daten einer Vitodens 300-W, an einer Vitodens
 333-F bestätigt.
@@ -75,7 +87,9 @@ das leere Schema auf dem Gerät, veröffentlicht es retained auf
 nutzt `image_entity`, so liefert Home Assistant das Bild selbst aus, auch von
 unterwegs und auf einer HTTPS-Seite, wo die Adresse des Gateways nicht
 erreichbar wäre. Jeder Wert ist ein `state-label` der per Discovery
-angelegten Sensoren, an derselben Stelle wie im Reiter. Die Entitäts-IDs
+angelegten Sensoren, an derselben Stelle wie im Reiter; berechnete Werte
+(COP, Gas Heizen plus Warmwasser) haben keinen eigenen Sensor und fehlen in
+der Karte, im fertigen Bild auf `<Basis>/plant/live` stehen sie. Die Entitäts-IDs
 folgen der Regel von Home Assistant (`sensor.<Basis-Topic>_<Name>`); weicht
 eine ab, etwa nach einem Namenskonflikt, wird sie in der YAML angepasst.
 **Fertiges Bild mit Werten.** Wer kein Home Assistant hat, bekommt das

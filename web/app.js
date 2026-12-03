@@ -2837,6 +2837,13 @@ function derivePlant() {
     evaporator: has("outdoor", 2334),
     heatPower: has("indoor", 2494),
     elPower: has("indoor", 2486),
+    /* Efficiency: the controller's own figures, heat and electricity of the
+       refrigerant circuit for the moment, its seasonal factor for the year. */
+    cop: has("indoor", 2494) && has("indoor", 2486),
+    jaz: has("indoor", 2625),
+    /* A gas boiler counts its consumption in m³, heating and hot water apart. */
+    gas: has("indoor", 544),
+    gasDhw: has("indoor", 545),
     dhw: fitted("indoor", 271) || dhwLayers.length > 0,
     dhwDid: fitted("indoor", 271) ? 271 : (dhwLayers[0] || 271),
     buffer: [281, 279, 277, 3016, 3017, 3018].filter((d) => fitted("indoor", d)),
@@ -3021,6 +3028,12 @@ function plantSlots(p) {
   add("oil", "outdoor", 1772, { f: "Actual", unit: "°C", part: "oil" });
   add("heatkw", "indoor", 2494, { unit: "kW", scale: 0.001, part: "heatkw" });
   add("elw", "indoor", 2486, { unit: "W", d: 0, part: "elw" });
+  /* Two datapoints make one value: `did2` with its field `f2`, combined by
+     `op` -- for the COP the same two values as Wärme and elektrisch. */
+  add("cop", "indoor", 2494, { did2: 2486, op: "div", unit: "", d: 1, part: "cop" });
+  add("jaz", "indoor", 2625, { f: "CurrentYear", unit: "", d: 1, part: "jaz" });
+  if (p.gasDhw) add("gas", "indoor", 544, { f: "Today", did2: 545, f2: "Today", op: "add", unit: "m³", d: 1, part: "gas" });
+  else add("gas", "indoor", 544, { f: "Today", unit: "m³", d: 1, part: "gas" });
   /* A boiler has no return sensor of its own; the flow meter measures the
      temperature of the water passing through it, which is the return. */
   if (p.boiler && p.flowDid === 1043) add("ret", "indoor", 1043, { f: "Temperature", unit: "°C", part: "bret" });
@@ -3063,6 +3076,7 @@ function plantParts(p) {
     fan1: p.fans >= 1, fan2: p.fans >= 2, evap: !p.boiler, evapT: p.evaporator, eev: p.eev > 0,
     fourway: p.fourWay, comp: !p.boiler, comprps: p.compressorRps, suction: p.suction,
     discharge: p.discharge, oil: p.oil, heatkw: p.heatPower, elw: p.elPower,
+    cop: !p.boiler && p.cop, jaz: !p.boiler && p.jaz, gas: p.boiler && p.gas,
     water: true, bret: p.boiler && p.returnSensor, pump: p.pump, press: p.pressure, massflow: p.flowSensor,
     dhw: p.dhw, heater: p.heater, buffer: p.buffer.length > 0,
     circ: p.circulation, divert: !!p.diverter,
@@ -3102,6 +3116,7 @@ function buildBoilerSvg(p) {
     sv("rect", { class: "sym", x: 180, y: 90, width: 260, height: 240, rx: 8, fill: "#0b1020" }),
     L(310, 80, "Brennwertkessel"), svFlame(250, 270));
   g("bmod", V("mod", 250, 150), L(250, 166, "Modulation"));
+  g("gas", V("gas", 250, 205), L(250, 219, p.gasDhw ? "Gas heute, Heizen + WW" : "Gas heute, Heizen"));
   g("flue", V("flue", 370, 135), L(370, 151, "Abgas"));
   g("bfan", V("bfan", 370, 190), L(370, 206, "Gebläse"));
   g("starts", V("starts", 370, 245), L(370, 261, "Brennerstarts"));
@@ -3191,8 +3206,10 @@ function buildPlantSvg(p) {
   g("suction", svSensor(290, 350, false), V("suctT", 290, 378), svSensor(360, 350, true), V("suctP", 360, 378));
   g("discharge", svSensor(515, 350, false), V("dischT", 515, 378), svSensor(585, 350, true), V("dischP", 585, 378));
   g("cond", svHx(600, 140, 40, 140), L(620, 130, "Verflüssiger"));
-  g("heatkw", V("heatkw", 585, 215, "end"), L(585, 229, "Wärme", "end"));
-  g("elw", V("elw", 585, 250, "end"), L(585, 264, "elektrisch", "end"));
+  g("cop", V("cop", 585, 145, "end"), L(585, 159, "COP jetzt", "end"));
+  g("heatkw", V("heatkw", 585, 180, "end"), L(585, 194, "Wärme", "end"));
+  g("elw", V("elw", 585, 215, "end"), L(585, 229, "elektrisch", "end"));
+  g("jaz", V("jaz", 585, 250, "end"), L(585, 264, "JAZ dieses Jahr", "end"));
 
   /* Whatever sits on the return line is labelled above it: the room between
      the two water lines belongs to the tanks and the heater. */
@@ -3705,7 +3722,8 @@ function plantActiveSlots(profile) {
   if (!p || !p.drawable) return [];
   const parts = plantParts(p);
   return plantSlots(p).filter((s) => parts[s.part] && p.roles[s.role]
-                                    && plantHas(p.roles, s.role, s.did));
+                                    && plantHas(p.roles, s.role, s.did)
+                                    && (!s.did2 || plantHas(p.roles, s.role, s.did2)));
 }
 
 /* The whole picture in one round every five seconds, only while the tab
@@ -3717,6 +3735,16 @@ function plantActiveSlots(profile) {
    server, and two calls at once would queue and stall the status poll. */
 const PLANT_ROUND_MS = 5000;
 const PLANT_BATCH = 24;   /* READ_MAX_BATCH in httpd_api.c */
+
+/* A value made of two datapoints: the COP is heat over electricity, and
+   only while both are above zero -- a standing compressor has none. */
+function plantCombine(s, a, b) {
+  const x = plantNumber(s, a), y = plantNumber({ f: s.f2 }, b);
+  if (x === undefined || y === undefined) return undefined;
+  if (s.op === "div") return x > 0 && y > 0 ? x / y : undefined;
+  if (s.op === "add") return x + y;
+  return undefined;
+}
 
 function plantApply(s, value) {
   if (s.energy) {
@@ -3759,13 +3787,21 @@ async function plantLiveLoop() {
       if (!slots.length) break;
       /* Per device, each datapoint once even where two slots show it. */
       const byAddr = new Map();
+      const pairs = [];
       for (const s of slots) {
         const addr = s.energy ? s.addr : plantProfile.roles[s.role].addr;
         if (!byAddr.has(addr)) byAddr.set(addr, new Map());
         const dids = byAddr.get(addr);
         if (!dids.has(s.did)) dids.set(s.did, []);
-        dids.get(s.did).push(s);
+        if (s.did2) {
+          /* read with the rest, shown once both are in */
+          if (!dids.has(s.did2)) dids.set(s.did2, []);
+          pairs.push({ s, addr });
+        } else {
+          dids.get(s.did).push(s);
+        }
       }
+      const vals = new Map();
       for (const [addr, dids] of byAddr) {
         const list = [...dids.keys()];
         for (let i = 0; i < list.length && visible(); i += PLANT_BATCH) {
@@ -3781,6 +3817,7 @@ async function plantLiveLoop() {
             }
           } catch { got = new Map(); }
           for (const did of chunk) {
+            if (got.has(did)) vals.set(`${addr}:${did}`, got.get(did));
             for (const s of dids.get(did)) {
               if (got.has(did)) {
                 try { plantApply(s, got.get(did)); } catch { plantStale(s); }
@@ -3790,6 +3827,12 @@ async function plantLiveLoop() {
             }
           }
         }
+      }
+      for (const { s, addr } of pairs) {
+        const x = plantCombine(s, vals.get(`${addr}:${s.did}`), vals.get(`${addr}:${s.did2}`));
+        const t = $(`pv-${s.id}`);
+        plantLive[s.id] = plantFormat(s, x);
+        if (t) t.textContent = plantLive[s.id];
       }
       plantFlow();
       energyFlow();
@@ -3911,6 +3954,7 @@ function plantLiveSlots(p) {
     ...(s.d !== undefined ? { d: s.d } : {}),
     ...(s.scale ? { scale: s.scale } : {}),
     ...(s.map ? { map: s.map } : {}),
+    ...(s.did2 ? { did2: s.did2, op: s.op, ...(s.f2 ? { f2: s.f2 } : {}) } : {}),
   }));
 }
 
@@ -3948,7 +3992,8 @@ async function plantHaCard(btn) {
     lines.push("elements:");
     for (const s of plantActiveSlots()) {
       const t = svg.querySelector(`#pv-${s.id}`);
-      if (!t) continue;
+      /* A computed value has no sensor in Home Assistant to show. */
+      if (!t || s.did2) continue;
       const anchor = t.getAttribute("text-anchor");
       /* percentages of the picture, whatever its viewBox */
       const [, , vbW, vbH] = svg.getAttribute("viewBox").split(/\s+/).map(Number);

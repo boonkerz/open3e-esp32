@@ -171,6 +171,28 @@ static bool render_live(bool *comp_running, bool *pump_running, int *valve, int 
             continue;
         }
         cJSON *v = read_value(ecu, did);
+        /* Two datapoints make one value: `did2` with its field `f2`,
+         * combined by `op` -- "div" for the COP (heat over electricity,
+         * only while both are above zero), "add" for gas heating plus hot
+         * water. The result stands in for the value as a plain number. */
+        uint16_t did2 = (uint16_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(slot, "did2"));
+        if (did2) {
+            const cJSON *jf = cJSON_GetObjectItemCaseSensitive(slot, "f");
+            const cJSON *jf2 = cJSON_GetObjectItemCaseSensitive(slot, "f2");
+            const cJSON *jop = cJSON_GetObjectItemCaseSensitive(slot, "op");
+            double a, b;
+            bool ok = v && slot_number(v, cJSON_IsString(jf) ? jf->valuestring : NULL, &a)
+                      && read_number(ecu, did2, cJSON_IsString(jf2) ? jf2->valuestring : NULL, &b);
+            cJSON_Delete(v);
+            v = NULL;
+            if (ok && cJSON_IsString(jop)) {
+                if (strcmp(jop->valuestring, "div") == 0 && a > 0 && b > 0) {
+                    v = cJSON_CreateNumber(a / b);
+                } else if (strcmp(jop->valuestring, "add") == 0) {
+                    v = cJSON_CreateNumber(a + b);
+                }
+            }
+        }
         slot_text(slot, v, texts[i], sizeof(texts[i]));
         double x;
         if (v && strcmp(jid->valuestring, "comp") == 0 && slot_number(v, NULL, &x)) {
