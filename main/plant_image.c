@@ -175,7 +175,12 @@ static bool render_live(bool *comp_running, bool *pump_running, int *valve, int 
          * combined by `op` -- "div" for the COP (heat over electricity,
          * only while both are above zero), "add" for gas heating plus hot
          * water. The result stands in for the value as a plain number. */
-        uint16_t did2 = (uint16_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(slot, "did2"));
+        /* Only a slot that has one: cJSON_GetNumberValue() answers NaN for a
+         * missing member, and NaN cast to an integer is not 0 here -- every
+         * single-datapoint slot then took this path, read a nonsense second
+         * DID and showed "-" (lingej, discussion #30). */
+        const cJSON *jd2 = cJSON_GetObjectItemCaseSensitive(slot, "did2");
+        uint16_t did2 = cJSON_IsNumber(jd2) ? (uint16_t)jd2->valuedouble : 0;
         if (did2) {
             const cJSON *jf = cJSON_GetObjectItemCaseSensitive(slot, "f");
             const cJSON *jf2 = cJSON_GetObjectItemCaseSensitive(slot, "f2");
