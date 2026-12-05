@@ -165,8 +165,12 @@ static bool render_live(bool *comp_running, bool *pump_running, int *valve, int 
     for (int i = 0; i < n; i++) {
         const cJSON *slot = cJSON_GetArrayItem(slots, i);
         const cJSON *jid = cJSON_GetObjectItemCaseSensitive(slot, "id");
-        uint16_t ecu = (uint16_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(slot, "ecu"));
-        uint16_t did = (uint16_t)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(slot, "did"));
+        /* cJSON_GetNumberValue() would give NaN for a missing member, and
+         * NaN is not 0 as an integer here, so check first (lingej, #30). */
+        const cJSON *jecu = cJSON_GetObjectItemCaseSensitive(slot, "ecu");
+        const cJSON *jdid = cJSON_GetObjectItemCaseSensitive(slot, "did");
+        uint16_t ecu = cJSON_IsNumber(jecu) ? (uint16_t)jecu->valuedouble : 0;
+        uint16_t did = cJSON_IsNumber(jdid) ? (uint16_t)jdid->valuedouble : 0;
         if (!cJSON_IsString(jid) || !ecu || !did) {
             continue;
         }
