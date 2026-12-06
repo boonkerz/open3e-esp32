@@ -17,9 +17,10 @@
  *
  *   * Is a programming-type exchange going on? Then nothing is sent at all
  *     until the bus has been free of them for BUS_GUARD_HOLD_MS.
- *   * Did somebody else just ask something ordinary? Then wait for a short
- *     gap first, bounded, so a controller that polls all day cannot starve
- *     the gateway.
+ *   * Did somebody else just ask the same unit something ordinary, or did it
+ *     just answer them? Then wait for a short gap first, bounded, so a
+ *     controller that polls all day cannot starve the gateway. Only the same
+ *     unit: requests to different units use different identifiers.
  *
  * It cannot see the first foreign frame coming, so an exchange of ours may
  * still coincide with it. Unplugging the gateway before a commissioning run
@@ -67,9 +68,13 @@ void bus_guard_note(uint32_t id, const uint8_t *d, uint8_t len, uint32_t now_ms)
 
 /* True while nothing may be transmitted. */
 bool bus_guard_blocked(uint32_t now_ms);
-/* Milliseconds still to wait for the gap after an ordinary foreign message;
- * 0 means go. */
-uint32_t bus_guard_settle_ms(uint32_t now_ms);
+/* Milliseconds still to wait before asking the unit with request identifier
+ * `ecu_tx`, because somebody else just asked it something (`ecu_tx`) or it
+ * just answered somebody else (`ecu_tx + 0x10`); 0 means go. Traffic to
+ * other units does not count: their identifiers are not ours, and on an
+ * internal bus Viessmann's own service 0x77 runs all day, which made nearly
+ * every request wait (MyHomeMyData, open3e discussion 393). */
+uint32_t bus_guard_settle_ms(uint16_t ecu_tx, uint32_t now_ms);
 
 /* End a hold early: the person at the device knows the commissioning run is
  * over. A new programming-type frame starts the next one. */
@@ -87,7 +92,7 @@ typedef struct {
     uint32_t critical;      /* programming-type frames seen */
     uint32_t foreign;       /* ordinary foreign messages seen */
     uint32_t refused;       /* exchanges of ours not sent because of a hold */
-    uint32_t settled;       /* exchanges of ours delayed for a gap */
+    uint32_t settled;       /* exchanges of ours delayed for a gap on their unit */
     uint16_t last_id;       /* of the last programming-type frame */
     uint8_t  last_sid;
 } bus_guard_stats_t;

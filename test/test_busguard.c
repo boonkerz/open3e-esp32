@@ -95,9 +95,18 @@ int main(void)
     ok("free at first", !bus_guard_blocked(t));
     note(0x680, "0322010C", t);
     ok("an ordinary request does not hold", !bus_guard_blocked(t));
-    ok("but asks for a gap", bus_guard_settle_ms(t + 50) == BUS_GUARD_SETTLE_MS - 50);
-    ok("which ends", bus_guard_settle_ms(t + BUS_GUARD_SETTLE_MS) == 0);
-    ok("and stays ended", bus_guard_settle_ms(t + 60) == 0);
+    ok("but asks for a gap before asking that unit",
+       bus_guard_settle_ms(0x680, t + 50) == BUS_GUARD_SETTLE_MS - 50);
+    ok("not before asking another one", bus_guard_settle_ms(0x68C, t + 50) == 0);
+    ok("which ends", bus_guard_settle_ms(0x680, t + BUS_GUARD_SETTLE_MS) == 0);
+    ok("and stays ended", bus_guard_settle_ms(0x680, t + 60) == 0);
+    note(0x69C, "0562010C0102", t + 100);
+    ok("the unit answering somebody else asks for a gap too",
+       bus_guard_settle_ms(0x68C, t + 120) == BUS_GUARD_SETTLE_MS - 20);
+    ok("a reply on 0x690 is no reason to wait for 0x6A0",
+       bus_guard_settle_ms(0x6A0, t + 120) == 0);
+    ok("and that gap ends as well",
+       bus_guard_settle_ms(0x68C, t + 100 + BUS_GUARD_SETTLE_MS) == 0);
 
     note(0x68C, "100B340044000100", t);
     ok("a download holds", bus_guard_blocked(t + 1));
@@ -128,7 +137,7 @@ int main(void)
     ok("switched off: free", !bus_guard_blocked(end + 22));
     note(0x68C, "021101", end + 30);
     ok("switched off: stays free", !bus_guard_blocked(end + 31));
-    ok("switched off: no gap either", bus_guard_settle_ms(end + 31) == 0);
+    ok("switched off: no gap either", bus_guard_settle_ms(0x68C, end + 31) == 0);
     bus_guard_stats(&st, end + 31);
     ok("but still counts what it sees", st.critical == 5 && !st.active && !st.enabled);
     bus_guard_set_enabled(true);

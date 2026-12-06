@@ -12,8 +12,10 @@
 static volatile bool     s_enabled = true;
 static volatile bool     s_active;
 static volatile uint32_t s_last_critical_ms;
-static volatile bool     s_have_foreign;
-static volatile uint32_t s_last_foreign_ms;
+/* When somebody else last used each identifier of the diagnostic range,
+ * 0 meaning never (a frame at exactly 0 is stored as 1). */
+#define GUARD_IDS (BUS_GUARD_ID_LAST - BUS_GUARD_ID_FIRST + 1)
+static volatile uint32_t s_id_ms[GUARD_IDS];
 static volatile uint32_t s_holds, s_critical, s_foreign, s_refused, s_settled;
 static volatile uint16_t s_last_id;
 static volatile uint8_t  s_last_sid;
@@ -121,8 +123,9 @@ void IRAM_ATTR bus_guard_note(uint32_t id, const uint8_t *d, uint8_t len,
         __attribute__((fallthrough));
     case BUS_GUARD_UDS:
         s_foreign++;
-        s_last_foreign_ms = now_ms;
-        s_have_foreign = true;
+        if (id >= BUS_GUARD_ID_FIRST && id <= BUS_GUARD_ID_LAST) {
+            s_id_ms[id - BUS_GUARD_ID_FIRST] = now_ms ? now_ms : 1u;
+        }
         break;
     default:
         break;
@@ -141,19 +144,36 @@ bool bus_guard_blocked(uint32_t now_ms)
     return true;
 }
 
-uint32_t bus_guard_settle_ms(uint32_t now_ms)
+/* What is left of the gap on one identifier; forgets it once over, so the
+ * comparison cannot come true again when the millisecond counter wraps
+ * after seven weeks. */
+static uint32_t id_gap(uint32_t id, uint32_t now_ms)
 {
-    if (!s_enabled || !s_have_foreign) {
+    if (id < BUS_GUARD_ID_FIRST || id > BUS_GUARD_ID_LAST) {
         return 0;
     }
-    uint32_t since = (uint32_t)(now_ms - s_last_foreign_ms);
+    uint32_t at = s_id_ms[id - BUS_GUARD_ID_FIRST];
+    if (!at) {
+        return 0;
+    }
+    uint32_t since = (uint32_t)(now_ms - at);
     if (since >= BUS_GUARD_SETTLE_MS) {
-        /* Forget it, so the comparison cannot come true again when the
-         * millisecond counter wraps after seven weeks. */
-        s_have_foreign = false;
+        s_id_ms[id - BUS_GUARD_ID_FIRST] = 0;
         return 0;
     }
     return BUS_GUARD_SETTLE_MS - since;
+}
+
+uint32_t bus_guard_settle_ms(uint16_t ecu_tx, uint32_t now_ms)
+{
+    if (!s_enabled) {
+        return 0;
+    }
+    /* Somebody else's request to the same unit, or its reply to them: only
+     * there do two testers share identifiers. */
+    uint32_t a = id_gap(ecu_tx, now_ms);
+    uint32_t b = id_gap((uint32_t)ecu_tx + 0x10, now_ms);
+    return a > b ? a : b;
 }
 
 void bus_guard_release(void) { s_active = false; }

@@ -241,7 +241,7 @@ zwei Fälle:
 | Gesehen | Reaktion |
 |---|---|
 | Sitzungswechsel (`0x10`, außer Standardsitzung), Reset (`0x11`), Routine (`0x31`), Download und Übertragung (`0x34` bis `0x37`), jeweils Anfrage, Antwort oder Ablehnung | Es wird **nichts mehr gesendet**, bis der Bus zehn Minuten frei davon war. Jedes weitere solche Frame verlängert die Pause. |
-| Jede andere fremde Anfrage oder Antwort | Die nächste eigene Anfrage wartet eine Lücke von 150 ms ab, höchstens 1,5 s. |
+| Jede andere fremde Anfrage an ein Steuergerät oder Antwort von ihm | Die nächste eigene Anfrage **an dasselbe Gerät** wartet eine Lücke von 150 ms ab, höchstens 1,5 s. Nur dort teilen sich zwei Tester die CAN-IDs; Verkehr mit anderen Geräten, etwa Viessmanns eigener Dienst 0x77 am internen Bus, bremst nicht (open3e #393). |
 
 Die Pause gilt für alles, was das Gerät sendet: zyklische Abfragen, Scan,
 Lesen und Schreiben aus Weboberfläche, API und MQTT, Netzladen und

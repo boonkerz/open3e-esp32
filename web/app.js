@@ -3185,9 +3185,12 @@ function buildPlantSvg(p) {
   /* heating water: flow at the bottom towards the consumers, return along
      the right and the top back into the condenser; drawn in flow direction
      so the animation runs the right way */
-  /* Behind the diverter valve (x 680) each way is its own piece of pipe,
-     marked like the boiler's, so only the one in use moves. The hot water
-     return joins the top line at x 782. */
+  /* Flow sensor, pressure and flow meter sit in the common flow before the
+     diverter valve (x 875), the return sensor and the pump in the common
+     return: both ways run through them, hot water as well as heating
+     (Dreman65, discussion #30). Behind the valve each way is its own piece
+     of pipe, marked like the boiler's, so only the one in use moves. The
+     hot water return joins the top line at x 950. */
   const leg = (d, cls, which) => {
     const n = svPipe(d, cls);
     n.dataset.leg = which;
@@ -3199,10 +3202,10 @@ function buildPlantSvg(p) {
      the second circuit through the bypass buffer, and 100 % must not stop
      the heating side. Plain pipes then, which nothing stops. */
   const hk = (d, cls) => (p.dhw ? leg(d, cls, "hk") : svPipe(d, cls));
-  svg.append(svPipe("M640,260 H680", "flow"));
-  svg.append(hk("M680,260 H960", "flow"));
-  svg.append(hk("M960,260 V160 H782", "ret"));
-  svg.append(svPipe("M782,160 H640", "ret"));
+  svg.append(svPipe("M640,260 H875", "flow"));
+  svg.append(hk("M875,260 H960", "flow"));
+  svg.append(hk("M960,260 V160 H950", "ret"));
+  svg.append(svPipe("M950,160 H640", "ret"));
 
   g("outside", svSensor(110, 175, false), V("outside", 110, 160), L(110, 196, "Außen"));
 
@@ -3231,21 +3234,21 @@ function buildPlantSvg(p) {
      the two water lines belongs to the tanks and the heater. */
   g("pump", svPump(690, 160, 180), L(690, 124, "Pumpe"), V("pump", 690, 142));
   g("water",
-    svSensor(925, 160, false), L(925, 124, "Rücklauf"), V("ret", 925, 142),
-    svSensor(910, 260, false), V("flow", 910, 290), L(910, 304, "Vorlauf"));
-  g("divert", svValve(680, 260), V("divert", 680, 290), L(680, 304, "Umschaltventil"));
+    svSensor(860, 160, false), L(860, 124, "Rücklauf"), V("ret", 860, 142),
+    svSensor(670, 260, false), V("flow", 670, 290), L(670, 304, "Vorlauf"));
+  g("divert", svValve(875, 260), V("divert", 875, 290), L(875, 304, "Umschaltventil"));
   g("circ", svPump(960, 210, -90), V("circ", 980, 207, "start"), L(980, 221, "Zirkulation", "start"));
-  g("press", svSensor(785, 260, true), V("press", 785, 290), L(785, 304, "Druck"));
-  g("massflow", svSensor(848, 260, true), V("massflow", 848, 290), L(848, 304, "Durchfluss"));
+  g("press", svSensor(735, 260, true), V("press", 735, 290), L(735, 304, "Druck"));
+  g("massflow", svSensor(800, 260, true), V("massflow", 800, 290), L(800, 304, "Durchfluss"));
   /* The diverter valve's second way: flow up into the tank's coil and back
      out to the return line, so the picture shows where the one pump's water
      goes when hot water is being made. */
   g("dhw",
-    leg("M680,250 V221 H718", "flow", "dhw"),
-    leg("M756,221 H782 V162", "ret", "dhw"),
-    svTank(720, 196, 34, 50), L(737, 176, "Warmwasser"), V("dhw", 737, 190));
-  g("heater", svHeater(820, 218), L(820, 176, "Heizstab"), V("heater", 820, 190));
-  g("buffer", svTank(864, 196, 34, 50), L(881, 176, "Puffer"), V("buf", 881, 190));
+    leg("M875,250 V221 H885", "flow", "dhw"),
+    leg("M919,221 H950 V162", "ret", "dhw"),
+    svTank(885, 196, 34, 50), L(902, 176, "Warmwasser"), V("dhw", 902, 190));
+  g("heater", svHeater(730, 218), L(730, 176, "Heizstab"), V("heater", 730, 190));
+  g("buffer", svTank(783, 196, 34, 50), L(800, 176, "Puffer"), V("buf", 800, 190));
   /* heating circuits as a row of boxes below the flow line */
   [1, 2, 3, 4].forEach((n, i) => {
     const x = 700 + i * 84;

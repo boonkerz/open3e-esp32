@@ -957,12 +957,12 @@ static uds_result_t with_bus(uint16_t ecu_tx, bool is_write, uint16_t did,
     snprintf(bus_holder, sizeof(bus_holder), "%s", pcTaskGetName(NULL));
     bus_taken_ms = hal_now_ms(NULL);
 
-    /* Somebody else just asked a control unit something: let that exchange
-     * finish before starting ours. Bounded, so a controller that asks all
+    /* Somebody else just asked this control unit something: let that
+     * exchange finish before starting ours. Bounded, so a controller that asks all
      * day delays the gateway but cannot silence it. */
     bool settled = false;
     uint32_t gap;
-    while ((gap = bus_guard_settle_ms(hal_now_ms(NULL))) != 0 &&
+    while ((gap = bus_guard_settle_ms((uint16_t)ecu_tx, hal_now_ms(NULL))) != 0 &&
            hal_now_ms(NULL) - bus_taken_ms < BUS_GUARD_SETTLE_MAX_MS) {
         if (!settled) {
             settled = true;
