@@ -2849,6 +2849,11 @@ function derivePlant() {
     /* A gas boiler counts its consumption in m³, heating and hot water apart. */
     gas: has("indoor", 544),
     gasDhw: has("indoor", 545),
+    /* The burner's efficiency, worked out by the gateway from 1190, 1043, 268
+       and 386 (derived.c): needs the flow sensor, a Vitodens 3xx (Dreman65,
+       discussion #30). */
+    efficiency: boiler && has("indoor", 1190) && has("indoor", 386) && has("indoor", 268)
+      && !has("indoor", 376) && has("indoor", 1043) && !allengraMissing,
     dhw: fitted("indoor", 271) || dhwLayers.length > 0,
     dhwDid: fitted("indoor", 271) ? 271 : (dhwLayers[0] || 271),
     buffer: [281, 279, 277, 3016, 3017, 3018].filter((d) => fitted("indoor", d)),
@@ -3038,6 +3043,9 @@ function plantSlots(p) {
   add("cop", "indoor", 2494, { did2: 2486, op: "div", unit: "", d: 1, part: "cop" });
   add("jaz", "indoor", 2625, { f: "CurrentYear", unit: "", d: 1, part: "jaz" });
   add("jazc", "indoor", 2623, { f: "CurrentYear", unit: "", d: 1, part: "jazc" });
+  /* Worked out by the gateway, not read (`derived`); did is the datapoint
+     it depends on. */
+  add("eff", "indoor", 1190, { derived: "efficiency", unit: "%", d: 0, part: "eff" });
   if (p.gasDhw) add("gas", "indoor", 544, { f: "Today", did2: 545, f2: "Today", op: "add", unit: "m³", d: 1, part: "gas" });
   else add("gas", "indoor", 544, { f: "Today", unit: "m³", d: 1, part: "gas" });
   /* A boiler has no return sensor of its own; the flow meter measures the
@@ -3082,7 +3090,7 @@ function plantParts(p) {
     fan1: p.fans >= 1, fan2: p.fans >= 2, evap: !p.boiler, evapT: p.evaporator, eev: p.eev > 0,
     fourway: p.fourWay, comp: !p.boiler, comprps: p.compressorRps, suction: p.suction,
     discharge: p.discharge, oil: p.oil, heatkw: p.heatPower, elw: p.elPower,
-    cop: !p.boiler && p.cop, jaz: !p.boiler && p.jaz, jazc: !p.boiler && p.jazCool, gas: p.boiler && p.gas,
+    cop: !p.boiler && p.cop, jaz: !p.boiler && p.jaz, jazc: !p.boiler && p.jazCool, gas: p.boiler && p.gas, eff: p.boiler && p.efficiency,
     water: true, bret: p.boiler && p.returnSensor, pump: p.pump, press: p.pressure, massflow: p.flowSensor,
     dhw: p.dhw, heater: p.heater, buffer: p.buffer.length > 0,
     circ: p.circulation, divert: !!p.diverter,
@@ -3123,6 +3131,7 @@ function buildBoilerSvg(p) {
     L(310, 80, "Brennwertkessel"), svFlame(250, 270));
   g("bmod", V("mod", 250, 150), L(250, 166, "Modulation"));
   g("gas", V("gas", 250, 205), L(250, 219, p.gasDhw ? "Gas heute, Heizen + WW" : "Gas heute, Heizen"));
+  g("eff", V("eff", 310, 355), L(310, 369, "Wirkungsgrad"));
   g("flue", V("flue", 370, 135), L(370, 151, "Abgas"));
   g("bfan", V("bfan", 370, 190), L(370, 206, "Gebläse"));
   g("starts", V("starts", 370, 245), L(370, 261, "Brennerstarts"));
@@ -3795,7 +3804,9 @@ async function plantLiveLoop() {
       /* Per device, each datapoint once even where two slots show it. */
       const byAddr = new Map();
       const pairs = [];
+      const derived = [];
       for (const s of slots) {
+        if (s.derived) { derived.push(s); continue; }
         const addr = s.energy ? s.addr : plantProfile.roles[s.role].addr;
         if (!byAddr.has(addr)) byAddr.set(addr, new Map());
         const dids = byAddr.get(addr);
@@ -3833,6 +3844,16 @@ async function plantLiveLoop() {
               }
             }
           }
+        }
+      }
+      if (derived.length && visible()) {
+        let d = {};
+        try { d = await api("/api/derived"); } catch { d = {}; }
+        for (const s of derived) {
+          const x = typeof d[s.derived] === "number" ? d[s.derived] : undefined;
+          const t = $(`pv-${s.id}`);
+          plantLive[s.id] = plantFormat(s, x);
+          if (t) t.textContent = plantLive[s.id];
         }
       }
       for (const { s, addr } of pairs) {
@@ -3962,6 +3983,7 @@ function plantLiveSlots(p) {
     ...(s.scale ? { scale: s.scale } : {}),
     ...(s.map ? { map: s.map } : {}),
     ...(s.did2 ? { did2: s.did2, op: s.op, ...(s.f2 ? { f2: s.f2 } : {}) } : {}),
+    ...(s.derived ? { derived: s.derived } : {}),
   }));
 }
 
@@ -4001,7 +4023,9 @@ async function plantHaCard(btn) {
       const t = svg.querySelector(`#pv-${s.id}`);
       /* A computed value has no datapoint sensor; the COP has one of its own,
          announced by the firmware with this entity id (ha_disco.c). */
-      const entity = s.id === "cop" ? `sensor.${slug(base)}_cop` : (s.did2 ? null : plantHaEntity(s));
+      const entity = s.id === "cop" ? `sensor.${slug(base)}_cop`
+        : s.derived ? `sensor.${slug(base)}_${s.derived}`
+        : (s.did2 ? null : plantHaEntity(s));
       if (!t || !entity) continue;
       const anchor = t.getAttribute("text-anchor");
       /* percentages of the picture, whatever its viewBox */
@@ -4013,7 +4037,7 @@ async function plantHaCard(btn) {
       lines.push(`  - type: state-label`,
                  `    entity: ${entity}`);
       /* Home Assistant appends a unit only where the database has one. */
-      if (s.unit && !s.did2 && !(await plantHaHasUnit(s))) lines.push(`    suffix: " ${s.unit}"`);
+      if (s.unit && !s.did2 && !s.derived && !(await plantHaHasUnit(s))) lines.push(`    suffix: " ${s.unit}"`);
       lines.push(
                  `    style:`,
                  `      top: ${top.toFixed(1)}%`,

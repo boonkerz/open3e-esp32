@@ -21,11 +21,22 @@ An einem **Gas-Brennwertgerät** (kein Verdichter, aber Brenner-Datenpunkte
 am Master) steht an Stelle des Kältekreises ein Kessel mit Modulation,
 Abgastemperatur, Gebläsedrehzahl, Brennerstarts, Brennerstunden und dem
 Gasverbrauch von heute (544 und 545 `Today`, Heizen und Warmwasser
-zusammen, in m³; ein Wirkungsgrad lässt sich ohne Wärmemengenzähler nicht
-bilden), daneben
+zusammen, in m³), daneben
 die gedämpfte Außentemperatur; die Sensoren der Wasserseite stehen dort, wo
 sie im Gerät sitzen. Gebaut nach den Daten einer Vitodens 300-W, an einer Vitodens
 333-F bestätigt.
+
+Hat das Gerät einen Volumenstromsensor (1043, Vitodens 3xx), steht unter
+dem Kessel der **Wirkungsgrad**: die Wärme ins Wasser, Durchfluss × (Vorlauf
+268 − Rücklauf 1043) × 1,152 Wh/(l·K), geteilt durch die Leistung des
+Brenners (1190). Das Gateway rechnet ihn selbst und nur im Heizbetrieb
+(Umschaltventil 386 auf Heizen, Brenner an), und erst fünf Minuten danach:
+Nach dem Umschalten von Warmwasser schwingen Vorlauf, Rücklauf und Leistung
+minutenlang und ergeben Unsinn. Gemittelt wird über fünf Minuten, weil 1190
+nur in Schritten von 0,1 kW kommt; Werte außerhalb von 50 bis 110 % gelten
+als Einschwingen. Dafür müssen 1190, 1043, 268 und 386 in der Auswahl stehen
+(je 15 bis 60 s); sonst bleibt der Wert „–“. Eine Hausnummer, aber von Tag
+zu Tag vergleichbar (Idee: Dreman65, Diskussion #30).
 
 Hängt ein **Vitocharge** am Bus, kommt eine zweite Karte *Stromspeicher und
 Photovoltaik* dazu: die Strings mit Leistung und Spannung, die PV-Summe, der
@@ -89,8 +100,8 @@ nutzt `image_entity`, so liefert Home Assistant das Bild selbst aus, auch von
 unterwegs und auf einer HTTPS-Seite, wo die Adresse des Gateways nicht
 erreichbar wäre. Jeder Wert ist ein `state-label` der per Discovery
 angelegten Sensoren, an derselben Stelle wie im Reiter; berechnete Werte
-(COP, Gas Heizen plus Warmwasser) haben keinen eigenen Sensor und fehlen in
-der Karte, im fertigen Bild auf `<Basis>/plant/live` stehen sie. Die Entitäts-IDs
+(Gas Heizen plus Warmwasser) haben keinen eigenen Sensor und fehlen in
+der Karte; COP und Wirkungsgrad meldet das Gateway als eigene Sensoren an, im fertigen Bild auf `<Basis>/plant/live` stehen sie. Die Entitäts-IDs
 folgen der Regel von Home Assistant (`sensor.<Basis-Topic>_<Name>`); weicht
 eine ab, etwa nach einem Namenskonflikt, wird sie in der YAML angepasst.
 **Fertiges Bild mit Werten.** Wer kein Home Assistant hat, bekommt das

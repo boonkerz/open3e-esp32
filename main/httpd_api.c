@@ -25,6 +25,7 @@
 #include "collect.h"
 #include "contact.h"
 #include "crashlog.h"
+#include "derived.h"
 #include "e3_scan.h"
 #include "em380.h"
 #include "hold.h"
@@ -905,6 +906,20 @@ static esp_err_t h_em380(httpd_req_t *r)
  * The scan result stores only numbers; names are resolved here, once, instead
  * of being repeated for every datapoint of every ECU. Streamed straight from
  * the resident index, so it costs no heap. */
+/* Values the gateway works out itself (derived.h), for the plant picture in
+ * the browser: null while there is none. */
+static esp_err_t h_derived(httpd_req_t *r)
+{
+    double pct;
+    char body[48];
+    if (derived_efficiency(&pct)) {
+        snprintf(body, sizeof(body), "{\"efficiency\": %.1f}", pct);
+    } else {
+        snprintf(body, sizeof(body), "{\"efficiency\": null}");
+    }
+    return send_json(r, body);
+}
+
 static esp_err_t h_names(httpd_req_t *r)
 {
     /* The ETag is a checksum over every name it would send, so it changes
@@ -2941,6 +2956,7 @@ static const httpd_uri_t routes[] = {
     { "/api/devices",     HTTP_PUT,  h_devices_put,  NULL },
     { "/api/datapoint",   HTTP_GET,  h_datapoint,    NULL },
     { "/api/names",       HTTP_GET,  h_names,        NULL },
+    { "/api/derived",     HTTP_GET,  h_derived,      NULL },
     { "/api/candiag",     HTTP_POST, h_candiag,      NULL },
     { "/api/em380",       HTTP_GET,  h_em380,        NULL },
     /* Not "/api/collect": that path is what Google Analytics uses, so ad

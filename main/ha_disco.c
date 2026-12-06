@@ -803,21 +803,37 @@ static void walk_leaves(const mqtt_cfg_t *cfg, const char *dev_id,
     }
 }
 
-/* The COP the gateway works out itself (derived.h), announced when both its
- * datapoints are selected for Home Assistant, under the heat pump's device.
+/* Values the gateway works out itself (derived.h): the COP, announced when
+ * both its datapoints are selected for Home Assistant, under the heat pump's
+ * device; the same for a boiler's efficiency and its four.
  * Its entity id is given, sensor.<base>_cop, so the plant card can refer to
  * it whatever the device is called; Home Assistant ignores the key where it
  * does not know it. "-" on the topic is a standing compressor: unknown. */
-static void publish_cop(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
+typedef struct {
+    const char *key;     /* unique_id and entity id suffix, config topic part */
+    const char *name;
+    const char *topic;   /* below the base topic */
+    const char *unit;    /* NULL: none */
+    const char *icon;
+} derived_entity_t;
+
+static const derived_entity_t DERIVED_COP = {
+    "cop", "COP", DERIVED_COP_TOPIC, NULL, "mdi:heat-pump-outline" };
+/* sensor.<base>_efficiency; "-" outside steady heating is unknown. */
+static const derived_entity_t DERIVED_EFF = {
+    "efficiency", "Wirkungsgrad", DERIVED_EFF_TOPIC, "%", "mdi:fire" };
+
+static void publish_derived(const mqtt_cfg_t *cfg, const char *dev_id,
+                            const derived_entity_t *d, bool clear)
 {
     char topic[320];
-    snprintf(topic, sizeof(topic), "%s/sensor/%s/cop/config", cfg->ha_prefix, dev_id);
+    snprintf(topic, sizeof(topic), "%s/sensor/%s/%s/config", cfg->ha_prefix, dev_id, d->key);
     if (clear) {
         pub_retained(topic, "");
         return;
     }
     char state[CFG_TOPIC_MAX + 8];
-    snprintf(state, sizeof(state), "%s/%s", cfg->base_topic, DERIVED_COP_TOPIC);
+    snprintf(state, sizeof(state), "%s/%s", cfg->base_topic, d->topic);
     char eid[CFG_TOPIC_MAX + 16];
     size_t o = (size_t)snprintf(eid, sizeof(eid), "sensor.");
     bool sep = false;
@@ -836,15 +852,17 @@ static void publish_cop(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
             sep = true;
         }
     }
-    snprintf(eid + o, sizeof(eid) - o, "_cop");
+    snprintf(eid + o, sizeof(eid) - o, "_%s", d->key);
     char uid[64];
-    snprintf(uid, sizeof(uid), "%s_cop", dev_id);
+    snprintf(uid, sizeof(uid), "%s_%s", dev_id, d->key);
     char lwt[CFG_TOPIC_MAX + 8];
     snprintf(lwt, sizeof(lwt), "%s/LWT", cfg->base_topic);
 
     o3e_buf_t b;
     o3e_buf_init(&b);
-    o3e_buf_adds(&b, "{\"name\": \"COP\", \"state_topic\": ");
+    o3e_buf_adds(&b, "{\"name\": ");
+    o3e_buf_add_json_str(&b, d->name);
+    o3e_buf_adds(&b, ", \"state_topic\": ");
     o3e_buf_add_json_str(&b, state);
     o3e_buf_adds(&b, ", \"unique_id\": ");
     o3e_buf_add_json_str(&b, uid);
@@ -852,9 +870,14 @@ static void publish_cop(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
     o3e_buf_add_json_str(&b, eid);
     o3e_buf_adds(&b, ", \"value_template\": \"{{ value | float(None) }}\""
                      ", \"state_class\": \"measurement\""
-                     ", \"suggested_display_precision\": 1"
-                     ", \"icon\": \"mdi:heat-pump-outline\""
-                     ", \"availability_topic\": ");
+                     ", \"suggested_display_precision\": 1");
+    if (d->unit) {
+        o3e_buf_adds(&b, ", \"unit_of_measurement\": ");
+        o3e_buf_add_json_str(&b, d->unit);
+    }
+    o3e_buf_adds(&b, ", \"icon\": ");
+    o3e_buf_add_json_str(&b, d->icon);
+    o3e_buf_adds(&b, ", \"availability_topic\": ");
     o3e_buf_add_json_str(&b, lwt);
     o3e_buf_adds(&b, ", \"payload_available\": \"online\""
                      ", \"payload_not_available\": \"offline\"");
@@ -903,6 +926,10 @@ static void ha_disco_walk_selection(bool clear)
 
     int count = 0;
     uint16_t cop_heat_ecu = 0, cop_el_ecu = 0;
+    /* The boiler efficiency's four datapoints, one bit each, per ECU of the
+     * first one seen (one boiler per gateway). */
+    uint16_t eff_ecu = 0;
+    unsigned eff_bits = 0;
     const cJSON *it;
     cJSON_ArrayForEach(it, root) {
         /* Energy-meter frames live in the same file but have no ECU or DID. */
@@ -921,6 +948,12 @@ static void ha_disco_walk_selection(bool clear)
             cop_heat_ecu = ecu;
         } else if (did == DERIVED_COP_EL_DID) {
             cop_el_ecu = ecu;
+        }
+        unsigned eb = did == DERIVED_EFF_POWER_DID ? 1u : did == DERIVED_EFF_FLOW_DID ? 2u
+                    : did == DERIVED_EFF_VL_DID ? 4u : did == DERIVED_EFF_VALVE_DID ? 8u : 0u;
+        if (eb && (!eff_ecu || eff_ecu == ecu)) {
+            eff_ecu = ecu;
+            eff_bits |= eb;
         }
         const char *mode = sel_str(it, "mode");
         bool flat = mode && strcmp(mode, "flat") == 0;
@@ -958,7 +991,13 @@ static void ha_disco_walk_selection(bool clear)
     if (cop) {
         ecu_device_prepare(&cfg, dev_id, sys, cop_heat_ecu);
     }
-    publish_cop(&cfg, dev_id, !cop);
+    publish_derived(&cfg, dev_id, &DERIVED_COP, !cop);
+    /* Not on a heat pump, which answers most of these too but has its COP. */
+    bool eff = !clear && eff_bits == 15u && eff_ecu != cop_heat_ecu;
+    if (eff) {
+        ecu_device_prepare(&cfg, dev_id, sys, eff_ecu);
+    }
+    publish_derived(&cfg, dev_id, &DERIVED_EFF, !eff);
     cJSON_Delete(sys);
     s_dev.per_ecu = false;
 

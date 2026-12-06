@@ -119,6 +119,15 @@ als Zahl mit zwei Nachkommastellen oder `-`, solange der Verdichter steht
 verfälscht werden). Angemeldet wird er als `sensor.<Basis-Topic>_cop` beim
 Gerät der Wärmepumpe; die Karte aus dem Reiter *Anlage* zeigt ihn.
 
+**Wirkungsgrad (Gas-Brennwertgerät).** Stehen 1190 (Brennerleistung), 1043
+(Volumenstrom und Rücklauf), 268 (Vorlauf) und 386 (Umschaltventil) mit
+HA-Häkchen in der Auswahl, rechnet das Gateway den Wirkungsgrad in Prozent
+und veröffentlicht ihn retained auf `<Basis>/Efficiency`, angemeldet als
+`sensor.<Basis-Topic>_efficiency`. `-` (in Home Assistant `unknown`) außer
+im eingeschwungenen Heizbetrieb, siehe [Anlage](anlage.md). An einer
+Wärmepumpe, die einige dieser Datenpunkte auch kennt, wird er nicht
+angemeldet.
+
 Schreibbare Zahlen werden als `number` angemeldet, Aufzählungen als `select`.
 Die Spalte **Beschriftungen** macht aus einer nackten Zahl eine Auswahlliste
 (`0=zu, 1=offen`), die Spalte **Grenzen** (`10..60`) begrenzt den Bereich einer

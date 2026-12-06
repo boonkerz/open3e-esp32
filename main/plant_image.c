@@ -15,6 +15,7 @@
 #include "heat_curve.h"
 #include "mqtt_pub.h"
 #include "o3e_json.h"
+#include "derived.h"
 #include "poller.h"
 
 static const char *TAG = "plant";
@@ -172,6 +173,17 @@ static bool render_live(bool *comp_running, bool *pump_running, int *valve, int 
         uint16_t ecu = cJSON_IsNumber(jecu) ? (uint16_t)jecu->valuedouble : 0;
         uint16_t did = cJSON_IsNumber(jdid) ? (uint16_t)jdid->valuedouble : 0;
         if (!cJSON_IsString(jid) || !ecu || !did) {
+            continue;
+        }
+        /* A value the gateway works out itself (derived.h) instead of one
+         * read from the bus; `did` names the datapoint it depends on. */
+        const cJSON *jder = cJSON_GetObjectItemCaseSensitive(slot, "derived");
+        if (cJSON_IsString(jder)) {
+            double pct;
+            cJSON *dv = strcmp(jder->valuestring, "efficiency") == 0 && derived_efficiency(&pct)
+                        ? cJSON_CreateNumber(pct) : NULL;
+            slot_text(slot, dv, texts[i], sizeof(texts[i]));
+            cJSON_Delete(dv);
             continue;
         }
         cJSON *v = read_value(ecu, did);
