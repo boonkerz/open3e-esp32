@@ -3190,7 +3190,7 @@ function buildPlantSvg(p) {
      return: both ways run through them, hot water as well as heating
      (Dreman65, discussion #30). Behind the valve each way is its own piece
      of pipe, marked like the boiler's, so only the one in use moves. The
-     hot water return joins the top line at x 950. */
+     hot water return joins the top line at x 943. */
   const leg = (d, cls, which) => {
     const n = svPipe(d, cls);
     n.dataset.leg = which;
@@ -3204,8 +3204,8 @@ function buildPlantSvg(p) {
   const hk = (d, cls) => (p.dhw ? leg(d, cls, "hk") : svPipe(d, cls));
   svg.append(svPipe("M640,260 H875", "flow"));
   svg.append(hk("M875,260 H960", "flow"));
-  svg.append(hk("M960,260 V160 H950", "ret"));
-  svg.append(svPipe("M950,160 H640", "ret"));
+  svg.append(hk("M960,260 V160 H943", "ret"));
+  svg.append(svPipe("M943,160 H640", "ret"));
 
   g("outside", svSensor(110, 175, false), V("outside", 110, 160), L(110, 196, "Außen"));
 
@@ -3237,7 +3237,9 @@ function buildPlantSvg(p) {
     svSensor(860, 160, false), L(860, 124, "Rücklauf"), V("ret", 860, 142),
     svSensor(670, 260, false), V("flow", 670, 290), L(670, 304, "Vorlauf"));
   g("divert", svValve(875, 260), V("divert", 875, 290), L(875, 304, "Umschaltventil"));
-  g("circ", svPump(960, 210, -90), V("circ", 980, 207, "start"), L(980, 221, "Zirkulation", "start"));
+  /* Hot water circulation belongs to the tank, not to the heating return:
+     beside the pipes, not on them. */
+  g("circ", svPump(1005, 210, -90), V("circ", 1005, 190), L(1005, 240, "Zirkulation"));
   g("press", svSensor(735, 260, true), V("press", 735, 290), L(735, 304, "Druck"));
   g("massflow", svSensor(800, 260, true), V("massflow", 800, 290), L(800, 304, "Durchfluss"));
   /* The diverter valve's second way: flow up into the tank's coil and back
@@ -3245,7 +3247,7 @@ function buildPlantSvg(p) {
      goes when hot water is being made. */
   g("dhw",
     leg("M875,250 V221 H885", "flow", "dhw"),
-    leg("M919,221 H950 V162", "ret", "dhw"),
+    leg("M919,221 H943 V162", "ret", "dhw"),
     svTank(885, 196, 34, 50), L(902, 176, "Warmwasser"), V("dhw", 902, 190));
   g("heater", svHeater(730, 218), L(730, 176, "Heizstab"), V("heater", 730, 190));
   g("buffer", svTank(783, 196, 34, 50), L(800, 176, "Puffer"), V("buf", 800, 190));
