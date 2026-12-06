@@ -3171,7 +3171,7 @@ function buildBoilerSvg(p) {
 
 function buildPlantSvg(p) {
   if (p.boiler) return buildBoilerSvg(p);
-  const svg = sv("svg", { viewBox: "0 0 1050 420", role: "img", "aria-label": "Anlagenschema" });
+  const svg = sv("svg", { viewBox: "0 0 1080 420", role: "img", "aria-label": "Anlagenschema" });
   const g = (part, ...kids) => { const n = sv("g", { "data-part": part }, ...kids); svg.append(n); return n; };
   const V = (id, x, y, anchor = "middle") => { const t = svText(x, y, "–", "val", anchor); t.id = `pv-${id}`; return t; };
   const L = (x, y, text, anchor = "middle") => svText(x, y, text, "lbl", anchor);
@@ -3203,8 +3203,8 @@ function buildPlantSvg(p) {
      the heating side. Plain pipes then, which nothing stops. */
   const hk = (d, cls) => (p.dhw ? leg(d, cls, "hk") : svPipe(d, cls));
   svg.append(svPipe("M640,260 H875", "flow"));
-  svg.append(hk("M875,260 H960", "flow"));
-  svg.append(hk("M960,260 V160 H943", "ret"));
+  svg.append(hk("M875,260 H990", "flow"));
+  svg.append(hk("M990,260 V160 H943", "ret"));
   svg.append(svPipe("M943,160 H640", "ret"));
 
   g("outside", svSensor(110, 175, false), V("outside", 110, 160), L(110, 196, "Außen"));
@@ -3237,9 +3237,9 @@ function buildPlantSvg(p) {
     svSensor(860, 160, false), L(860, 124, "Rücklauf"), V("ret", 860, 142),
     svSensor(670, 260, false), V("flow", 670, 290), L(670, 304, "Vorlauf"));
   g("divert", svValve(875, 260), V("divert", 875, 290), L(875, 304, "Umschaltventil"));
-  /* Hot water circulation belongs to the tank, not to the heating return:
-     beside the pipes, not on them. */
-  g("circ", svPump(1005, 210, -90), V("circ", 1005, 190), L(1005, 240, "Zirkulation"));
+  /* Drawn on the heating return, well clear of the tank's return at x 943
+     so the two do not run into each other. */
+  g("circ", svPump(990, 210, -90), V("circ", 1008, 207, "start"), L(1008, 221, "Zirkulation", "start"));
   g("press", svSensor(735, 260, true), V("press", 735, 290), L(735, 304, "Druck"));
   g("massflow", svSensor(800, 260, true), V("massflow", 800, 290), L(800, 304, "Durchfluss"));
   /* The diverter valve's second way: flow up into the tank's coil and back
