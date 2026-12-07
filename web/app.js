@@ -270,6 +270,10 @@ function renderStatus(s) {
     const out = c.mode === "output";
     el.textContent = !c.enabled
       ? "aus"
+      : c.mode === "onewire"
+        ? (c.probes && c.probes.length
+            ? c.probes.map((p) => `${p.tempC == null ? "–" : fmtDe(p.tempC, 1) + " °C"} (${p.rom})`).join(" · ")
+            : "kein Fühler gefunden – Verdrahtung und Pull-up prüfen")
       : out
         ? `${c.active ? "eingeschaltet" : "ausgeschaltet"} seit ${fmtDuration(c.sinceS)}` +
           ` · ${c.edges} Schaltung${c.edges === 1 ? "" : "en"}`
@@ -1746,6 +1750,7 @@ async function loadSettings() {
     $(`ct${i}-rel`).value = c.releaseMs || 150;
     $(`ct${i}-alow`).value = c.activeLow ? "low" : "high";
     $(`ct${i}-ga`).value = c.knxGa || "";
+    $(`ct${i}-owi`).value = c.owIntervalS || 60;
     contactModeChanged(i);
   });
   const k = s.system.knx || {};
@@ -1764,11 +1769,16 @@ async function loadSettings() {
 /* Show the fields that belong to the chosen direction. The row keeps its
    shape otherwise, so switching back and forth does not reflow the card. */
 function contactModeChanged(i) {
-  const out = $(`ct${i}-mode`).value === "output";
+  const mode = $(`ct${i}-mode`).value;
+  const out = mode === "output", ow = mode === "onewire";
   const row = $(`ct${i}-mode`).closest(".row");
-  row.querySelectorAll(".ct-in").forEach((el) => { el.hidden = out; });
+  row.querySelectorAll(".ct-in").forEach((el) => { el.hidden = mode !== "input"; });
   row.querySelectorAll(".ct-out").forEach((el) => { el.hidden = !out; });
-  $(`ct${i}-name`).placeholder = out ? `Ausgang ${i + 1}` : `Eingang ${i + 1}`;
+  row.querySelectorAll(".ct-ow").forEach((el) => { el.hidden = !ow; });
+  /* A temperature probe sends nothing to KNX. */
+  row.querySelectorAll(".ct-knx").forEach((el) => { el.hidden = ow; });
+  $(`ct${i}-name`).placeholder = ow ? `Temperatur ${i + 1}`
+    : out ? `Ausgang ${i + 1}` : `Eingang ${i + 1}`;
 }
 
 [0, 1].forEach((i) => {
@@ -1839,6 +1849,7 @@ async function saveSettings() {
         wire: $(`ct${i}-wire`).value,
         releaseMs: Number($(`ct${i}-rel`).value) || 150,
         knxGa: $(`ct${i}-ga`).value,
+        owIntervalS: Number($(`ct${i}-owi`).value) || 60,
       })) }),
       ...(CAPS["card-knx"] === false ? {} : { knx: {
         enabled: $("knx-on").checked,

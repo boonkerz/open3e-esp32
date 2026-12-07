@@ -12,6 +12,7 @@ idf_component_register(
         "collect_parse.c"
         "contact.c"
         "contact_io.c"
+        "onewire.c"
         "cantrace.c"
         "e3_scan.c"
         "em380.c"
@@ -58,4 +59,6 @@ idf_component_register(
         esphome__wireguard
         joltwallet__littlefs
         espressif__mdns
+        espressif__onewire_bus
+        espressif__ds18b20
 )

@@ -781,23 +781,30 @@
       <span class="mono">&lt;Basis&gt;/output/&lt;name&gt;</span>, Befehl
       <span class="mono">ON</span>/<span class="mono">OFF</span> auf
       <span class="mono">…/set</span>, in Home Assistant ein Schalter. Ein Ausgang
-      ist nach jedem Neustart aus.</p>
+      ist nach jedem Neustart aus. Als <b>1-Wire</b> lesen sie einen oder mehrere
+      Temperaturfühler DS18B20, etwa im Fühlerrohr eines Speichers: je Fühler
+      <span class="mono">&lt;Basis&gt;/temperature/&lt;name&gt;</span>, in Home
+      Assistant ein Temperatursensor.</p>
     <div class="warnbox">
       <b>Nur potentialfreie Kontakte, nur Relaismodule mit Treiber.</b> An den
       Pins dürfen höchstens 3,3&nbsp;V anliegen, und sie liefern nur wenige
       Milliampere. Eine Klingel läuft mit 8–12&nbsp;V Wechselspannung und
       zerstört den ESP32, wenn sie direkt angeklemmt wird — dazwischen gehört
       ein Optokoppler oder ein Relais. Ein Relais ohne Transistorstufe lässt
-      sich nicht direkt treiben.
+      sich nicht direkt treiben. Ein DS18B20 kommt an 3V3, GND und den Pin, mit
+      4,7&nbsp;kΩ vom Pin nach 3V3. Die Pins sind ungeschützt und nicht vom
+      ESP32 getrennt: kurze Leitungen, keine Fühler mit Kontakt zu
+      Heizungsrohren ohne Isolierung.
     </div>
   <div class="row" style="align-items:flex-end">
       <label style="flex:0 0 auto"><span>GPIO1</span>
         <label class="small" style="margin:0"><input type="checkbox" id="ct0-on"> aktiv</label>
       </label>
-      <label style="flex:0 0 120px"><span>Betriebsart</span>
+      <label style="flex:0 0 160px"><span>Betriebsart</span>
         <select id="ct0-mode">
           <option value="input">Eingang</option>
           <option value="output">Ausgang</option>
+          <option value="onewire">1-Wire (DS18B20)</option>
         </select>
       </label>
       <label><span>Name</span><input type="text" id="ct0-name" placeholder="Eingang 1" maxlength="31"></label>
@@ -830,7 +837,9 @@
           <option value="low">Pin auf GND (Low)</option>
         </select>
       </label>
-      <label style="flex:0 0 130px"><span>KNX-Adresse</span>
+      <label style="flex:0 0 130px" class="ct-ow" hidden><span>Intervall (s)</span>
+        <input type="number" id="ct0-owi" min="10" max="3600" step="10" value="60"></label>
+      <label style="flex:0 0 130px" class="ct-knx"><span>KNX-Adresse</span>
         <input type="text" id="ct0-ga" placeholder="1/2/3" maxlength="15"></label>
     </div>
     <p class="small muted" style="margin:-2px 0 14px">Zustand:
@@ -841,10 +850,11 @@
       <label style="flex:0 0 auto"><span>GPIO2</span>
         <label class="small" style="margin:0"><input type="checkbox" id="ct1-on"> aktiv</label>
       </label>
-      <label style="flex:0 0 120px"><span>Betriebsart</span>
+      <label style="flex:0 0 160px"><span>Betriebsart</span>
         <select id="ct1-mode">
           <option value="input">Eingang</option>
           <option value="output">Ausgang</option>
+          <option value="onewire">1-Wire (DS18B20)</option>
         </select>
       </label>
       <label><span>Name</span><input type="text" id="ct1-name" placeholder="Eingang 2" maxlength="31"></label>
@@ -877,7 +887,9 @@
           <option value="low">Pin auf GND (Low)</option>
         </select>
       </label>
-      <label style="flex:0 0 130px"><span>KNX-Adresse</span>
+      <label style="flex:0 0 130px" class="ct-ow" hidden><span>Intervall (s)</span>
+        <input type="number" id="ct1-owi" min="10" max="3600" step="10" value="60"></label>
+      <label style="flex:0 0 130px" class="ct-knx"><span>KNX-Adresse</span>
         <input type="text" id="ct1-ga" placeholder="1/2/3" maxlength="15"></label>
     </div>
     <p class="small muted" style="margin:-2px 0 14px">Zustand:

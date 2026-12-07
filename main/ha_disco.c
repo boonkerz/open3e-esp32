@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <inttypes.h>
 #include <strings.h>
 
 #include "cJSON.h"
@@ -14,6 +15,7 @@
 #include "app_config.h"
 #include "contact.h"
 #include "derived.h"
+#include "onewire.h"
 #include "hold.h"
 #include "mqtt_pub.h"
 #include "o3e_codec.h"
@@ -1421,6 +1423,56 @@ void ha_disco_clear_all(void)   { ha_disco_walk_selection(true); }
  * rather than the shared command topic: ON and OFF as payloads, nothing to
  * template, and it works the same for whoever is not Home Assistant.
  */
+/* The DS18B20 probes on a pin in 1-Wire mode (onewire.h): one temperature
+ * sensor each, keyed by the probe's ROM address so renaming the pin or adding
+ * a second probe keeps its history. Probes announced earlier and gone now are
+ * retracted -- as far as this run of the firmware remembers them. */
+static uint64_t s_ow_announced[CONTACT_COUNT][ONEWIRE_MAX_PROBES];
+static int      s_ow_n[CONTACT_COUNT];
+
+static void ha_disco_probes(const mqtt_cfg_t *cfg, const char *dev_id,
+                            const contact_cfg_t *c, int idx, bool clear)
+{
+    onewire_probe_t pr[ONEWIRE_MAX_PROBES];
+    int n = clear ? 0 : onewire_probes(idx, pr, ONEWIRE_MAX_PROBES);
+    char object[40];
+
+    for (int k = 0; k < s_ow_n[idx]; k++) {
+        bool still = false;
+        for (int m = 0; m < n; m++) {
+            still |= pr[m].rom == s_ow_announced[idx][k];
+        }
+        if (!still) {
+            snprintf(object, sizeof(object), "ow_%016" PRIx64, s_ow_announced[idx][k]);
+            publish_extra_entity(cfg, dev_id, "sensor", object, "", "", NULL, "", true);
+        }
+    }
+    s_ow_n[idx] = n;
+    const char *base = c->name[0] ? c->name : contact_default_name(c, idx);
+    for (int m = 0; m < n; m++) {
+        s_ow_announced[idx][m] = pr[m].rom;
+        snprintf(object, sizeof(object), "ow_%016" PRIx64, pr[m].rom);
+        char name[CONTACT_NAME_MAX + 8];
+        if (n > 1) {
+            snprintf(name, sizeof(name), "%s %d", base, m + 1);
+        } else {
+            snprintf(name, sizeof(name), "%s", base);
+        }
+        char sub[CONTACT_NAME_MAX * 2 + 32];
+        contact_ow_topic(c, idx, pr[m].rom, n, sub, sizeof(sub));
+        char state[CFG_TOPIC_MAX + sizeof(sub) + 2];
+        snprintf(state, sizeof(state), "%s/%s", cfg->base_topic, sub);
+        /* "-" for a failed reading: unknown, not a value of zero. */
+        publish_extra_entity(cfg, dev_id, "sensor", object, name, state, NULL,
+                             "\"device_class\": \"temperature\", "
+                             "\"unit_of_measurement\": \"\u00b0C\", "
+                             "\"state_class\": \"measurement\", "
+                             "\"suggested_display_precision\": 1, "
+                             "\"value_template\": \"{{ value | float(None) }}\"",
+                             false);
+    }
+}
+
 static void ha_disco_contacts(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
 {
     sys_cfg_t sys;
@@ -1430,6 +1482,7 @@ static void ha_disco_contacts(const mqtt_cfg_t *cfg, const char *dev_id, bool cl
         char object[32];
         snprintf(object, sizeof(object), "contact%d", i + 1);
         bool output = sys.contact[i].mode == CONTACT_MODE_OUTPUT;
+        bool onewire = sys.contact[i].mode == CONTACT_MODE_ONEWIRE;
 
         /* Retracted rather than skipped: switching a pin off has to remove
          * its entity, or Home Assistant keeps one that is permanently
@@ -1437,7 +1490,7 @@ static void ha_disco_contacts(const mqtt_cfg_t *cfg, const char *dev_id, bool cl
          * other kind a moment ago, so the other component's entity goes too;
          * retracting what was never announced is a harmless empty publish. */
         char topic[352];
-        if (clear || !sys.contact[i].enabled || output) {
+        if (clear || !sys.contact[i].enabled || output || onewire) {
             snprintf(topic, sizeof(topic), "%s/binary_sensor/%s/%s/config",
                      cfg->ha_prefix, dev_id, object);
             pub_retained(topic, "");
@@ -1447,7 +1500,9 @@ static void ha_disco_contacts(const mqtt_cfg_t *cfg, const char *dev_id, bool cl
                      cfg->ha_prefix, dev_id, object);
             pub_retained(topic, "");
         }
-        if (clear || !sys.contact[i].enabled) {
+        ha_disco_probes(cfg, dev_id, &sys.contact[i], i,
+                        clear || !sys.contact[i].enabled || !onewire);
+        if (clear || !sys.contact[i].enabled || onewire) {
             if (clear) {
                 *(output ? &n_controls : &n_sensors) += 1;
             }

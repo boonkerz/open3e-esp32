@@ -1,6 +1,7 @@
 #include "httpd_api.h"
 
 #include <ctype.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
@@ -33,6 +34,7 @@
 #include "ha_disco.h"
 #include "mqtt_pub.h"
 #include "net_prov.h"
+#include "onewire.h"
 #include "o3e_codec.h"
 #include "o3e_db.h"
 #include "o3e_json.h"
@@ -540,11 +542,29 @@ static esp_err_t h_status(httpd_req_t *r)
                  "\"active\": %s, \"edges\": %u, \"sinceS\": %u, \"name\": ",
                  i ? ", " : "", CONTACT_PINS[i],
                  cs.enabled ? "true" : "false",
-                 cs.mode == CONTACT_MODE_OUTPUT ? "output" : "input",
+                 contact_mode_str(cs.mode),
                  cs.active ? "true" : "false",
                  (unsigned)cs.edges, (unsigned)cs.since_s);
         o3e_buf_adds(&b, t);
         o3e_buf_add_json_str(&b, sys.contact[i].name);
+        /* The probes on a pin in 1-Wire mode: address and last reading. */
+        if (sys.contact[i].enabled && sys.contact[i].mode == CONTACT_MODE_ONEWIRE) {
+            onewire_probe_t pr[ONEWIRE_MAX_PROBES];
+            int n = onewire_probes(i, pr, ONEWIRE_MAX_PROBES);
+            o3e_buf_adds(&b, ", \"probes\": [");
+            for (int k = 0; k < n; k++) {
+                char tv[24];
+                if (pr[k].valid) {
+                    snprintf(tv, sizeof(tv), "%.2f", (double)pr[k].temp_c);
+                } else {
+                    snprintf(tv, sizeof(tv), "null");
+                }
+                snprintf(t, sizeof(t), "%s{\"rom\": \"%016" PRIX64 "\", \"tempC\": %s}",
+                         k ? ", " : "", pr[k].rom, tv);
+                o3e_buf_adds(&b, t);
+            }
+            o3e_buf_adds(&b, "]");
+        }
         o3e_buf_adds(&b, "}");
     }
     o3e_buf_adds(&b, "], ");
@@ -2278,7 +2298,7 @@ static void contacts_to_json(o3e_buf_t *b, const sys_cfg_t *sys)
                  "\"activeLow\": %s, \"name\": ",
                  i ? ", " : "", CONTACT_PINS[i],
                  sys->contact[i].enabled ? "true" : "false",
-                 sys->contact[i].mode == CONTACT_MODE_OUTPUT ? "output" : "input",
+                 contact_mode_str(sys->contact[i].mode),
                  sys->contact[i].active_low ? "true" : "false");
         o3e_buf_adds(b, t);
         o3e_buf_add_json_str(b, sys->contact[i].name);
@@ -2286,9 +2306,11 @@ static void contacts_to_json(o3e_buf_t *b, const sys_cfg_t *sys)
         o3e_buf_add_json_str(b, sys->contact[i].device_class);
         o3e_buf_adds(b, ", \"knxGa\": ");
         o3e_buf_add_json_str(b, sys->contact[i].knx_ga);
-        snprintf(t, sizeof(t), ", \"wire\": \"%s\", \"releaseMs\": %u}",
+        snprintf(t, sizeof(t), ", \"wire\": \"%s\", \"releaseMs\": %u, \"owIntervalS\": %u}",
                  sys->contact[i].wire == CONTACT_TO_3V3 ? "3v3" : "gnd",
-                 (unsigned)sys->contact[i].release_ms);
+                 (unsigned)sys->contact[i].release_ms,
+                 (unsigned)(sys->contact[i].ow_interval_s ? sys->contact[i].ow_interval_s
+                                                          : CONTACT_OW_INTERVAL_S));
         o3e_buf_adds(b, t);
     }
     o3e_buf_adds(b, "]");
@@ -2349,8 +2371,9 @@ static void contacts_from_json(const cJSON *arr, sys_cfg_t *sys)
         }
         /* Absent in a backup from before outputs existed: stays an input. */
         if (cJSON_IsString(v = cJSON_GetObjectItem(o, "mode"))) {
-            sys->contact[i].mode = strcmp(v->valuestring, "output") == 0
-                                       ? CONTACT_MODE_OUTPUT : CONTACT_MODE_INPUT;
+            sys->contact[i].mode = strcmp(v->valuestring, "output") == 0 ? CONTACT_MODE_OUTPUT
+                                 : strcmp(v->valuestring, "onewire") == 0 ? CONTACT_MODE_ONEWIRE
+                                 : CONTACT_MODE_INPUT;
         }
         if (cJSON_IsBool(v = cJSON_GetObjectItem(o, "activeLow"))) {
             sys->contact[i].active_low = cJSON_IsTrue(v);
@@ -2363,6 +2386,12 @@ static void contacts_from_json(const cJSON *arr, sys_cfg_t *sys)
         if (cJSON_IsString(v = cJSON_GetObjectItem(o, "wire"))) {
             sys->contact[i].wire = strcmp(v->valuestring, "3v3") == 0
                                        ? CONTACT_TO_3V3 : CONTACT_TO_GND;
+        }
+        if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "owIntervalS"))) {
+            uint32_t sec = (uint32_t)v->valuedouble;
+            if (sec < CONTACT_OW_INTERVAL_MIN) sec = CONTACT_OW_INTERVAL_MIN;
+            if (sec > CONTACT_OW_INTERVAL_MAX) sec = CONTACT_OW_INTERVAL_MAX;
+            sys->contact[i].ow_interval_s = (uint16_t)sec;
         }
         if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "releaseMs"))) {
             uint32_t ms = (uint32_t)v->valuedouble;

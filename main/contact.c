@@ -6,6 +6,7 @@
  */
 #include "contact.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -118,6 +119,10 @@ const char *contact_default_name(const contact_cfg_t *cfg, int idx)
 {
     static const char *inputs[CONTACT_COUNT]  = { "Eingang 1", "Eingang 2" };
     static const char *outputs[CONTACT_COUNT] = { "Ausgang 1", "Ausgang 2" };
+    static const char *probes[CONTACT_COUNT]  = { "Temperatur 1", "Temperatur 2" };
+    if (cfg && cfg->mode == CONTACT_MODE_ONEWIRE) {
+        return idx >= 0 && idx < CONTACT_COUNT ? probes[idx] : "Temperatur";
+    }
     bool out = cfg && cfg->mode == CONTACT_MODE_OUTPUT;
     if (idx < 0 || idx >= CONTACT_COUNT) {
         return out ? "Ausgang" : "Eingang";
@@ -158,4 +163,24 @@ bool contact_parse_onoff(const char *payload, size_t len, bool *on)
         }
     }
     return false;
+}
+
+void contact_ow_topic(const contact_cfg_t *cfg, int idx, uint64_t rom, int count,
+                      char *out, size_t out_sz)
+{
+    char slug[CONTACT_NAME_MAX * 2];
+    contact_slug(cfg, idx, slug, sizeof(slug));
+    if (count <= 1) {
+        snprintf(out, out_sz, "temperature/%s", slug);
+    } else {
+        /* Without family code (low byte) and CRC (high byte). */
+        snprintf(out, out_sz, "temperature/%s_%012" PRIx64, slug,
+                 (uint64_t)((rom >> 8) & 0xFFFFFFFFFFFFull));
+    }
+}
+
+const char *contact_mode_str(contact_mode_t mode)
+{
+    return mode == CONTACT_MODE_OUTPUT ? "output"
+         : mode == CONTACT_MODE_ONEWIRE ? "onewire" : "input";
 }

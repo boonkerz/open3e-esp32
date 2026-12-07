@@ -92,7 +92,8 @@ def main() -> int:
             if (MAIN / inc).exists():
                 continue
             if inc.startswith(("esp_", "freertos", "driver", "nvs", "mqtt_client",
-                               "lwip", "mdns", "sdkconfig")):
+                               "lwip", "mdns", "sdkconfig",
+                               "onewire_", "ds18b20")):   # registry components
                 continue
             problems.append(f"{name}: includes \"{inc}\" which does not exist in main/")
 

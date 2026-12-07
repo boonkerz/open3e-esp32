@@ -19,3 +19,10 @@ dependencies:
     version: "^1.14.0"
   espressif/mdns:
     version: "^1.2.0"
+  # DS18B20 temperature probes on GPIO1/GPIO2 (1-Wire mode, discussion #27):
+  # the bus timing comes from the RMT peripheral, so WiFi and CAN do not
+  # disturb it. 0.3.x rather than 0.4, which pulls in sensor_hub.
+  espressif/onewire_bus:
+    version: "^1.1.0"
+  espressif/ds18b20:
+    version: "~0.3.1"

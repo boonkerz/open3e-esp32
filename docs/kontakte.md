@@ -9,7 +9,8 @@ Schwimmerschalter, einen Störmeldekontakt — oder, je Pin wählbar, zwei
 Relais schalten.
 
 Einschalten unter *Einstellungen → Gerät → Kontakteingänge und
-Schaltausgänge*, Betriebsart je Pin *Eingang* oder *Ausgang*. Jeder aktive Eingang
+Schaltausgänge*, Betriebsart je Pin *Eingang*, *Ausgang* oder *1-Wire*
+(Temperaturfühler, siehe unten). Jeder aktive Eingang
 
 - sendet retained nach `<Basis>/contact/<name>` den Wert `ON` oder `OFF`,
 - erscheint per Auto-Discovery als **binärer Sensor** in Home Assistant,
@@ -46,6 +47,39 @@ auf GND liegt — die meisten günstigen Relaismodule schalten bei Low. **Nach
 jedem Neustart ist ein Ausgang aus**; eine Sperre, die einen vergessenen
 Neustart überlebt, wäre schlimmer als eine, die abfällt. Beim Speichern der
 Einstellungen bleibt der Zustand dagegen erhalten.
+
+## Temperaturfühler (1-Wire, DS18B20)
+
+In der Betriebsart *1-Wire (DS18B20)* wird der Pin ein 1-Wire-Bus für einen
+oder mehrere Temperaturfühler DS18B20, etwa im freien Fühlerrohr eines
+Speichers, um die Schichtung zu sehen (Diskussion #27). Das Gateway
+
+- findet die Fühler selbst, bis zu acht je Pin. Ein später angesteckter
+  Fühler wird innerhalb einer Minute gefunden,
+- liest sie im eingestellten **Intervall** (10 bis 3600 s, Standard 60 s),
+  mit 12 Bit Auflösung,
+- sendet retained nach `<Basis>/temperature/<name>` die Temperatur in °C mit
+  zwei Nachkommastellen, bei einer fehlgeschlagenen Messung `-`. Hängen
+  mehrere Fühler am Pin, bekommt jeder die 12 Stellen seiner Seriennummer
+  angehängt: `<Basis>/temperature/<name>_<seriennummer>`,
+- meldet jeden Fühler per Auto-Discovery als **Temperatursensor** in Home
+  Assistant an. Die `unique_id` hängt an der Adresse des Fühlers, Umbenennen
+  des Pins oder ein zweiter Fühler behalten also den Verlauf,
+- und zeigt in der Weboberfläche jeden Fühler mit Adresse und letztem Wert.
+
+Der Wert 85,0 °C ist der Einschaltwert eines DS18B20, der während der Messung
+die Versorgung verloren hat; er wird wie eine fehlgeschlagene Messung
+behandelt. Das Timing erzeugt die RMT-Hardware des ESP32, WLAN und CAN stören
+es also nicht. Eine KNX-Adresse gibt es für Fühler nicht.
+
+**Anschluss:** Fühler an 3V3, GND und den Pin, dazu **4,7 kΩ vom Pin nach
+3V3** (der interne Pull-up ist eingeschaltet, reicht aber nur für einen Fühler
+an kurzer Leitung). Keine parasitäre Versorgung. Die beiden Pins sind
+ungeschützt und nicht galvanisch getrennt, nur der CAN-Teil des Boards ist
+es. Lange Leitungen an Heizungsrohren bringen Störungen und Überspannung an
+den ESP32, und fällt der aus, fällt auch das Auslesen der Heizung aus. Also:
+kurze Leitungen, Fühler in isolierter Hülse, im Zweifel ein eigener ESP für
+Rohrtemperaturen.
 
 ## Verkabelung
 

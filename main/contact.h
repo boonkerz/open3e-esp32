@@ -55,7 +55,15 @@ typedef enum {
 typedef enum {
     CONTACT_MODE_INPUT = 0,
     CONTACT_MODE_OUTPUT,
+    /* DS18B20 temperature probes on the pin (onewire.h). The pin then
+     * belongs to the 1-Wire task; the contact task leaves it alone. */
+    CONTACT_MODE_ONEWIRE,
 } contact_mode_t;
+
+/* How often the probes on a 1-Wire pin are read. */
+#define CONTACT_OW_INTERVAL_S   60
+#define CONTACT_OW_INTERVAL_MIN 10
+#define CONTACT_OW_INTERVAL_MAX 3600
 
 #define CONTACT_GA_MAX     16
 
@@ -76,6 +84,8 @@ typedef struct {
      * only ever receives a 1 stays at 1 -- the next reader of that address
      * would see a doorbell permanently ringing. */
     char           knx_ga[CONTACT_GA_MAX];
+    /* 1-Wire only: seconds between two readings. */
+    uint16_t       ow_interval_s;
 } contact_cfg_t;
 
 /* ---- the debouncer ------------------------------------------------ */
@@ -125,6 +135,17 @@ bool contact_parse_onoff(const char *payload, size_t len, bool *on);
  * Renaming an input therefore moves its topic, which is the intended
  * behaviour -- the topic is meant to read like the thing it reports. */
 void contact_slug(const contact_cfg_t *cfg, int idx, char *out, size_t out_sz);
+
+/* "input", "output" or "onewire", as the settings JSON spells the mode. */
+const char *contact_mode_str(contact_mode_t mode);
+
+/* State topic of one DS18B20 on a pin in 1-Wire mode, below the base topic:
+ * "temperature/<slug>" when it is the only probe on the pin, otherwise
+ * "temperature/<slug>_<serial>" with the 12 hex digits of its serial number,
+ * which do not depend on the order the bus search finds the probes in.
+ * Shared by the 1-Wire task and the discovery so the two never disagree. */
+void contact_ow_topic(const contact_cfg_t *cfg, int idx, uint64_t rom, int count,
+                      char *out, size_t out_sz);
 
 /* ---- the task ----------------------------------------------------- */
 

@@ -26,6 +26,7 @@
 #include "app_config.h"
 #include "knx.h"
 #include "mqtt_pub.h"
+#include "onewire.h"
 
 static const char *TAG = "contact";
 
@@ -72,9 +73,14 @@ static void drive(int i, bool on)
  * restart, say -- learns the current state instead of waiting for the next
  * time somebody rings. The retained value is never stale for long: every
  * change overwrites it within `release_ms`. */
+static bool is_onewire(int i)
+{
+    return s_cfg[i].mode == CONTACT_MODE_ONEWIRE;
+}
+
 static void publish_one(int i)
 {
-    if (!s_cfg[i].enabled || !mqtt_pub_connected()) {
+    if (!s_cfg[i].enabled || is_onewire(i) || !mqtt_pub_connected()) {
         return;
     }
     char topic[CFG_TOPIC_MAX + CONTACT_NAME_MAX * 2 + 16];
@@ -87,6 +93,8 @@ void contact_publish(void)
     for (int i = 0; i < CONTACT_COUNT; i++) {
         publish_one(i);
     }
+    /* The temperature probes on a pin in 1-Wire mode, likewise. */
+    onewire_publish();
 }
 
 static void apply_cfg(void)
@@ -105,6 +113,11 @@ static void apply_cfg(void)
             s_cfg[i].release_ms = CONTACT_RELEASE_MAX;
         }
 
+        if (s_cfg[i].enabled && is_onewire(i)) {
+            /* The 1-Wire task owns this pin (onewire.c). */
+            s_want[i] = false;
+            continue;
+        }
         if (!s_cfg[i].enabled) {
             /* Back to a plain input with no pull, which is what an unused pin
              * on a connector should be: nothing driven, nothing to short. */
@@ -192,7 +205,7 @@ static void contact_task(void *arg)
 
         uint32_t t = now_ms();
         for (int i = 0; i < CONTACT_COUNT; i++) {
-            if (!s_cfg[i].enabled) {
+            if (!s_cfg[i].enabled || is_onewire(i)) {
                 continue;
             }
             if (is_output(i)) {
@@ -236,6 +249,8 @@ static void contact_task(void *arg)
 
 void contact_start(void)
 {
+    /* A pin in 1-Wire mode belongs to that task; it reads the same settings. */
+    onewire_start();
     s_reload = true;
     if (s_task) {
         return;

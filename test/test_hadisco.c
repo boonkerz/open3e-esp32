@@ -15,6 +15,7 @@
 #include "cJSON.h"
 #include "../main/app_config.h"
 #include "../main/contact.h"
+#include "../main/onewire.h"
 #include "../main/ha_disco.h"
 #include "../main/mqtt_pub.h"
 #include "../main/o3e_db.h"
@@ -41,7 +42,23 @@ int esp_read_mac(uint8_t *out, int t)
     return 0;
 }
 
+/* The 1-Wire task is not linked; the probes it would have found are set by
+ * the test. */
+static onewire_probe_t g_ow[ONEWIRE_MAX_PROBES];
+static int             g_ow_n;
+int onewire_probes(int idx, onewire_probe_t *out, int max)
+{
+    if (idx != 1) {
+        return 0;
+    }
+    int n = g_ow_n < max ? g_ow_n : max;
+    memcpy(out, g_ow, (size_t)n * sizeof(*out));
+    return n;
+}
+
 void mqtt_cfg_get(mqtt_cfg_t *out) { *out = g_cfg; }
+
+static void set_probe_pin(void);
 void sys_cfg_get(sys_cfg_t *out) { *out = g_sys; }
 bool mqtt_pub_connected(void) { return true; }
 
@@ -166,6 +183,13 @@ static void reset(const char *points, const char *cmnd, const char *mode)
                    "\"interval\":60,\"mode\":\"%s\",\"topic\":\"\",\"ha\":true}]"
 #define POINTS_327 "[{\"ecu\":1664,\"did\":327,\"len\":9,\"enabled\":true," \
                    "\"interval\":60,\"mode\":\"%s\",\"topic\":\"\",\"ha\":true}]"
+
+static void set_probe_pin(void)
+{
+    g_sys.contact[1].enabled = true;
+    g_sys.contact[1].mode = CONTACT_MODE_ONEWIRE;
+    snprintf(g_sys.contact[1].name, sizeof(g_sys.contact[1].name), "Speicher oben");
+}
 
 int main(int argc, char **argv)
 {
@@ -659,6 +683,61 @@ int main(int argc, char **argv)
     m = find("homeassistant/switch/open3e_112233/contact1/config");
     ok("an input has no switch entity",
        m == NULL || m->payload[0] == '\0', m ? m->payload : "(never published)");
+
+    /* --- DS18B20 probes on pin 2 in 1-Wire mode --- */
+    g_ow_n = 1;
+    g_ow[0] = (onewire_probe_t){ .rom = 0x5A0000123456AB28ull, .temp_c = 48.5f, .valid = true };
+    reset(points, "open3e-vent/cmnd", "flat");
+    set_probe_pin();
+    ha_disco_publish_all();
+    m = find("homeassistant/sensor/open3e_112233/ow_5a0000123456ab28/config");
+    ok("a probe is announced, keyed by its address", m != NULL && m->payload[0], NULL);
+    if (m && m->payload[0]) {
+        cJSON *j = cJSON_Parse(m->payload);
+        const cJSON *st = cJSON_GetObjectItem(j, "state_topic");
+        ok("a single probe reads temperature/<name>",
+           cJSON_IsString(st)
+             && strcmp(st->valuestring, "open3e-vent/temperature/speicher_oben") == 0,
+           cJSON_IsString(st) ? st->valuestring : m->payload);
+        const cJSON *dc = cJSON_GetObjectItem(j, "device_class");
+        ok("it is a temperature",
+           cJSON_IsString(dc) && strcmp(dc->valuestring, "temperature") == 0, m->payload);
+        const cJSON *u = cJSON_GetObjectItem(j, "unit_of_measurement");
+        ok("in degrees Celsius",
+           cJSON_IsString(u) && strcmp(u->valuestring, "\xc2\xb0" "C") == 0, m->payload);
+        cJSON_Delete(j);
+    }
+    m = find("homeassistant/switch/open3e_112233/contact2/config");
+    ok("the pin's switch is retracted",
+       m != NULL && m->payload[0] == '\0', m ? m->payload : "(never published)");
+
+    g_ow_n = 2;
+    g_ow[1] = g_ow[0];
+    g_ow[0] = (onewire_probe_t){ .rom = 0x110000AABBCCDD28ull, .temp_c = 30.0f, .valid = true };
+    reset(points, "open3e-vent/cmnd", "flat");
+    set_probe_pin();
+    ha_disco_publish_all();
+    m = find("homeassistant/sensor/open3e_112233/ow_5a0000123456ab28/config");
+    if (m && m->payload[0]) {
+        cJSON *j = cJSON_Parse(m->payload);
+        const cJSON *st = cJSON_GetObjectItem(j, "state_topic");
+        ok("with two probes, the topic carries the serial number",
+           cJSON_IsString(st)
+             && strcmp(st->valuestring,
+                       "open3e-vent/temperature/speicher_oben_0000123456ab") == 0,
+           cJSON_IsString(st) ? st->valuestring : m->payload);
+        cJSON_Delete(j);
+    } else {
+        ok("with two probes, the first stays announced", false, NULL);
+    }
+    g_ow_n = 1;
+    g_ow[0] = g_ow[1];
+    reset(points, "open3e-vent/cmnd", "flat");
+    set_probe_pin();
+    ha_disco_publish_all();
+    m = find("homeassistant/sensor/open3e_112233/ow_110000aabbccdd28/config");
+    ok("a probe that went away is retracted",
+       m != NULL && m->payload[0] == '\0', m ? m->payload : "(never published)");
 
     printf("%s: %zu discovery messages inspected\n", fail ? "FAILED" : "ha_disco", g_n);
     return fail ? 1 : 0;
