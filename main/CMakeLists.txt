@@ -36,6 +36,8 @@ idf_component_register(
         "raw_relay.c"
         "sysinfo.c"
         "uds.c"
+        "web_auth.c"
+        "web_tls.c"
         "wg_link.c"
     INCLUDE_DIRS "."
     REQUIRES
@@ -43,6 +45,7 @@ idf_component_register(
         esp_driver_twai
         esp_event
         esp_http_server
+        esp_https_server
         esp_netif
         esp_timer
         esp_wifi

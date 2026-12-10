@@ -72,6 +72,7 @@ nav:
       - MQTT: mqtt.md
       - Schreiben auf den Bus: schreiben.md
       - Sichern und wiederherstellen: sichern.md
+      - Sicherheit: sicherheit.md
       - Firmware-Update: update.md
       - Zurücksetzen: zuruecksetzen.md
   - Anbindungen:

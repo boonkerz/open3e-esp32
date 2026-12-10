@@ -1691,6 +1691,9 @@ function markFieldsUnsupported(ids, present, noteId, text) {
   }
 }
 
+let secHasPass = false;
+let secHttpsWas = false;
+
 async function loadSettings() {
   const s = await api("/api/settings");
   $("mq-enabled").checked = s.mqtt.enabled;
@@ -1719,6 +1722,24 @@ async function loadSettings() {
   $("wg-psk").value = "";
   $("wg-psk").placeholder = wg.hasPresharedKey ? "unverändert" : "";
   markUnsupported("card-wg", "wireguard" in s, "WireGuard");
+  const sec = s.security || {};
+  secHasPass = !!sec.hasPassword;
+  $("sec-auth").checked = !!sec.authEnabled;
+  $("sec-user").value = sec.user || "admin";
+  $("sec-pass").value = "";
+  $("sec-pass2").value = "";
+  $("sec-pass").placeholder = secHasPass ? "unverändert" : "mindestens 8 Zeichen";
+  $("sec-api").checked = sec.apiProtected !== false;
+  $("sec-https").checked = !!sec.https;
+  secHttpsWas = !!sec.https;
+  $("sec-https-state").textContent = sec.httpsActive
+    ? "HTTPS ist aktiv: Das Gerät ist nur noch auf Port 443 erreichbar."
+    : sec.https
+      ? "HTTPS ist eingestellt, der Server läuft aber gerade nicht verschlüsselt. "
+        + "Nach dem nächsten Neustart erneut prüfen."
+      : "HTTP auf Port 80. HTTPS ist aus.";
+  markUnsupported("card-security", "security" in s, "die Anmeldung");
+  markUnsupported("card-https", "security" in s, "HTTPS");
   $("sys-write").checked = s.system.writeEnabled;
   $("sys-rawwrite").checked = s.system.rawWriteEnabled;
   $("sys-rawids").value = s.system.rawCanIds || "";
@@ -1802,6 +1823,24 @@ function contactModeChanged(i) {
 });
 
 async function saveSettings() {
+  const newPass = $("sec-pass").value;
+  const repeatPass = $("sec-pass2").value;
+  if (newPass || repeatPass) {
+    if (newPass !== repeatPass) {
+      toast("Die beiden Passwörter stimmen nicht überein.", "err");
+      return;
+    }
+    if (newPass.length < 8) {
+      toast("Das Passwort braucht mindestens 8 Zeichen.", "err");
+      return;
+    }
+  }
+  if ($("sec-auth").checked && !secHasPass && !newPass) {
+    toast("Zum Aktivieren der Anmeldung bitte ein Passwort eintragen.", "err");
+    return;
+  }
+  const secUser = $("sec-user").value.trim() || "admin";
+
   const body = {
     mqtt: {
       enabled: $("mq-enabled").checked,
@@ -1859,20 +1898,46 @@ async function saveSettings() {
         source: $("knx-src").value,
       } }),
     },
+    ...(CAPS["card-security"] === false ? {} : { security: {
+      authEnabled: $("sec-auth").checked,
+      apiProtected: $("sec-api").checked,
+      user: secUser,
+      https: $("sec-https").checked,
+    } }),
   };
   /* Only send the password when one was actually typed, so the stored value
      survives an unrelated settings change. */
   if ($("mq-pass").value) body.mqtt.pass = $("mq-pass").value;
+  if (newPass && body.security) body.security.pass = newPass;
   if (body.wireguard) {
     if ($("wg-priv").value) body.wireguard.privateKey = $("wg-priv").value.trim();
     if ($("wg-psk").value) body.wireguard.presharedKey = $("wg-psk").value.trim();
   }
 
   try {
-    await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+    const res = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
     $("mq-pass").value = "";
+    $("sec-pass").value = "";
+    $("sec-pass2").value = "";
     $("wg-priv").value = "";
     $("wg-psk").value = "";
+    if (res.restarting) {
+      /* Not waitForRestart(): when the login was just enabled, /api/status
+       * answers 401 and that helper would keep polling forever. */
+      const httpsChanged = $("sec-https").checked !== secHttpsWas;
+      const target = httpsChanged
+        ? `${$("sec-https").checked ? "https" : "http"}://${location.hostname}`
+        : null;
+      toast("Gespeichert. Das Gerät startet neu.", "ok");
+      setTimeout(() => {
+        if (target) {
+          location.href = target;
+        } else {
+          location.reload();
+        }
+      }, 20000);
+      return;
+    }
     toast("Einstellungen gespeichert.", "ok");
     loadSettings();
   } catch (e) {
@@ -2086,6 +2151,20 @@ function initApp() {
   $("em-only-seen").onchange = () => loadMeter().catch(() => {});
 
   $("set-save").onclick = saveSettings;
+  $("sec-regen").onclick = async () => {
+    if (!confirm("Neues Zertifikat erzeugen? Das Gerät startet dabei neu.")) return;
+    try {
+      await api("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ security: { regenerateCert: true } }),
+      });
+      toast("Zertifikat wird beim Neustart erzeugt.", "ok");
+      const proto = $("sec-https").checked ? "https" : "http";
+      setTimeout(() => { location.href = `${proto}://${location.hostname}`; }, 20000);
+    } catch (e) {
+      toast(e.message, "err");
+    }
+  };
   $("evcc-copy").onclick = async () => {
     try {
       await navigator.clipboard.writeText($("evcc-yaml").textContent);
