@@ -31,6 +31,19 @@
  * caller relays both energy meters plus a handful of collect IDs. */
 #define CFG_RAW_IDS_MAX 256
 
+/* Login for the web interface. The password itself is never stored: only a
+ * random salt and SHA-256(salt || password), so a backup or a flash dump does
+ * not hand out the password directly. */
+#define CFG_AUTH_USER_MAX 32
+#define CFG_AUTH_SALT_LEN 16
+#define CFG_AUTH_HASH_LEN 32
+
+/* PEM text of the self-signed HTTPS certificate. The key is ECC P-256, so
+ * both are a few hundred bytes; the limits leave room for a later replacement
+ * with a longer RSA certificate without another NVS layout change. */
+#define CFG_CERT_MAX 2048
+#define CFG_KEY_MAX  1024
+
 /* Files on the storage partition. */
 #define CFG_MOUNT        "/data"
 #define CFG_DB_PATH      CFG_MOUNT "/o3edb.bin"
@@ -92,6 +105,23 @@ typedef struct {
 } wg_cfg_t;
 
 typedef struct {
+    bool     enabled;
+    /* true: every request needs the login, including the REST API. false:
+     * only the web interface is protected and the REST API stays open, which
+     * is what lets ioBroker.e3oncan keep working without credentials. */
+    bool     api_protected;
+    char     user[CFG_AUTH_USER_MAX];
+    uint8_t  salt[CFG_AUTH_SALT_LEN];
+    uint8_t  hash[CFG_AUTH_HASH_LEN];
+    bool     have_hash;
+} auth_cfg_t;
+
+typedef struct {
+    char cert[CFG_CERT_MAX];
+    char key[CFG_KEY_MAX];
+} web_cert_t;
+
+typedef struct {
     /* Writing to a heat pump is off until deliberately enabled; a datapoint
      * additionally has to be marked rw in the open3e database. */
     bool write_enabled;
@@ -124,6 +154,10 @@ typedef struct {
      * decoded view of the same kind of broadcast traffic. */
     char raw_canids[CFG_RAW_IDS_MAX];
     char tz[CFG_STR_MAX];   /* POSIX TZ, default "CET-1CEST,M3.5.0,M10.5.0/3" */
+    /* Serve the web interface and the REST API over TLS instead of plain HTTP.
+     * Off by default: ioBroker.e3oncan expects http:// and a self-signed
+     * certificate is not trusted by every client. */
+    bool https_enabled;
     /* CAN bit timing for experiments on a bus with errors. 0 = the driver's
      * default (at 250 kbit/s: sample point 85 %, SJW 1 quantum). Sample
      * point in permill of the bit time, SJW in quanta (1 to 4). */
@@ -169,6 +203,23 @@ bool wg_cfg_clear(void);
 
 void sys_cfg_get(sys_cfg_t *out);
 bool sys_cfg_set(const sys_cfg_t *in);
+
+/* ------------------------------------------------------------------ */
+/* Web interface login and TLS certificate                             */
+/*
+ * The login and the certificate are separate from sys_cfg_t on purpose: both
+ * are secrets, and neither has any business being assembled into the status
+ * JSON by accident. sys_cfg_t only carries the plain on/off switch for HTTPS.
+ */
+void auth_cfg_get(auth_cfg_t *out);
+bool auth_cfg_set(const auth_cfg_t *in);
+bool auth_cfg_clear(void);
+
+/* The self-signed certificate generated on the device. get returns false when
+ * none is stored or the stored block is incomplete. */
+bool web_cert_get(web_cert_t *out);
+bool web_cert_set(const web_cert_t *in);
+bool web_cert_clear(void);
 
 /* ha_disco.c's record of the discovery topics it has announced, an opaque
  * block. get returns false while there is none of that size. */

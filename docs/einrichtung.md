@@ -14,3 +14,7 @@ spannt das Gerät nach 60 Sekunden den Einrichtungs-Hotspot *zusätzlich* wieder
 auf und versucht im Hintergrund weiter, sich zu verbinden. Ein kurzer
 Router-Neustart heilt sich damit von selbst, ein falsches Passwort bleibt
 trotzdem korrigierbar, ohne das Gehäuse zu öffnen.
+
+Optional lassen sich unter *Einstellungen → Sicherheit* eine Anmeldung und
+HTTPS einschalten; beides ist standardmäßig aus. Siehe
+[Sicherheit](sicherheit.md).

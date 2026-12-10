@@ -257,8 +257,18 @@ static void start_mdns(const char *hostname)
     }
     mdns_hostname_set(hostname);
     mdns_instance_name_set("open3e CAN gateway");
-    mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
-    ESP_LOGI(TAG, "mDNS: http://%s.local", hostname);
+    /* Advertise the port the interface actually listens on. A client that
+     * finds _http on port 80 would get a connection refused once HTTPS is
+     * switched on. */
+    sys_cfg_t sys;
+    sys_cfg_get(&sys);
+    if (sys.https_enabled) {
+        mdns_service_add(NULL, "_https", "_tcp", 443, NULL, 0);
+        ESP_LOGI(TAG, "mDNS: https://%s.local", hostname);
+    } else {
+        mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+        ESP_LOGI(TAG, "mDNS: http://%s.local", hostname);
+    }
 }
 
 /* `alongside_sta` distinguishes the fallback case -- a station connection that
