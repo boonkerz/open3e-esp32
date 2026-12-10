@@ -1,0 +1,61 @@
+version: '3'
+
+# Builds firmware, storage image and the combined update file in the official
+# ESP-IDF container. The host needs Docker only -- ESP-IDF, Python and the
+# open3e sources stay inside the image; build/ lands on the host.
+#
+#   task build:docker
+#   task build:docker IDF_IMAGE=espressif/idf:v6.1
+#
+# Results:
+#   build/open3e-gateway.bin   app image (USB flash)
+#   build/storage.bin          storage partition (USB flash)
+#   build/open3e-update.bin    firmware + storage for Settings > Wartung
+
+vars:
+  IDF_IMAGE: '{{.IDF_IMAGE | default "espressif/idf:v6.1"}}'
+
+tasks:
+  "build:docker":
+    desc: Build firmware and update package in the ESP-IDF Docker image
+    cmds:
+      - |
+        docker run --rm \
+          --user "$(id -u):$(id -g)" \
+          -e HOME=/tmp/idf-home \
+          -v "{{.TASKFILE_DIR}}":/project:Z \
+          -w /project \
+          {{.IDF_IMAGE}} \
+          bash -c '
+            set -e
+            mkdir -p "$HOME"
+
+            # A venv left by a host build may point at a Python the image does
+            # not have; recreate it rather than failing on a dangling symlink.
+            if ! .venv/bin/python -c "import sys" >/dev/null 2>&1; then
+              rm -rf .venv
+            fi
+            if ! .venv/bin/python -c "import udsoncan" >/dev/null 2>&1 ||
+               [ ! -d .cache/open3e ] || [ ! -d .cache/e3oncan ]; then
+              make setup
+            fi
+            make db
+
+            if [ ! -f sdkconfig ] ||
+               ! grep -q "^CONFIG_IDF_TARGET=\"esp32s3\"" sdkconfig; then
+              # set-target runs a fullclean, which refuses to touch a tree
+              # with a hand-built storage image next to build/.
+              rm -rf storage_image storage_image.bin
+              rm -f sdkconfig sdkconfig.old
+              idf.py set-target esp32s3
+            fi
+
+            idf.py build
+            make package
+          '
+      - |
+        echo
+        ls -lh build/open3e-gateway.bin build/storage.bin build/open3e-update.bin
+        echo
+        echo "USB flash:     build/open3e-gateway.bin + build/storage.bin"
+        echo "Web-UI update: build/open3e-update.bin"
