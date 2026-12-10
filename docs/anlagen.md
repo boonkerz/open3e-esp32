@@ -49,8 +49,9 @@ der Sondierung fehlen.
 Fußbodenheizung, 8-kW-Heizstab in der Inneneinheit und Warmwasserspeicher
 Vitocell 100-V. Das Bild ist aus den Dateien erzeugt, die der Besitzer in
 [Diskussion 33](https://github.com/boonkerz/open3e-esp32/discussions/33)
-eingereicht hat, mit den Werten seiner Sondierung. Die Ventilstellung und die
-Jahresarbeitszahl fehlen darin und stehen deshalb auf „–“.
+eingereicht hat, mit den Werten seiner Sondierung. Ventilstellung und
+Jahresarbeitszahl fehlen darin; sie stammen von seinem Screenshot vom selben
+Abend.
 
 ![Schema einer Vitocal 250-A](img/anlagen/vitocal-250-a.png)
 
