@@ -3009,8 +3009,13 @@ function svTank(x, y, w, h) {
     sv("rect", { x, y, width: w, height: h, rx: 8, fill: "#0b1020" }),
     sv("path", { d: `M${x + 4},${y + h * 0.55} q 6,-5 12,0 t 12,0 t 12,0` }));
 }
+/* An inline heater: a short tube in the pipe with the heating coil inside,
+   as the electric heater of a Vitocal sits in the flow line of the indoor
+   unit (FreestyleMoth, #33). */
 function svHeater(x, y) {
-  return sv("path", { class: "sym", d: `M${x - 8},${y + 14} V${y - 6} q 0,-8 8,-8 q 8,0 8,8 V${y + 14} M${x},${y + 14} V${y - 2}` });
+  return sv("g", { class: "sym" },
+    sv("rect", { x: x - 15, y: y - 10, width: 30, height: 20, rx: 4, fill: "#0b1020" }),
+    sv("path", { d: `M${x - 10},${y} l 3,-5 l 4,10 l 4,-10 l 4,10 l 4,-10 l 1,5` }));
 }
 function svRadiator(x, y) {
   const fins = [-8, 0, 8].map((dx) => `M${x + dx},${y - 30} V${y + 30}`).join(" ");
@@ -3246,12 +3251,12 @@ function buildPlantSvg(p) {
   g("pump", svPump(690, 160, 180), L(690, 124, "Pumpe"), V("pump", 690, 142));
   g("water",
     svSensor(860, 160, false), L(860, 124, "Rücklauf"), V("ret", 860, 142),
-    svSensor(670, 260, false), V("flow", 670, 290), L(670, 304, "Vorlauf"));
+    svSensor(662, 260, false), V("flow", 662, 290), L(662, 304, "Vorlauf"));
   g("divert", svValve(875, 260), V("divert", 875, 290), L(875, 304, "Umschaltventil"));
   /* Drawn on the heating return, well clear of the tank's return at x 943
      so the two do not run into each other. */
   g("circ", svPump(990, 210, -90), V("circ", 1008, 207, "start"), L(1008, 221, "Zirkulation", "start"));
-  g("press", svSensor(735, 260, true), V("press", 735, 290), L(735, 304, "Druck"));
+  g("press", svSensor(740, 260, true), V("press", 740, 290), L(740, 304, "Druck"));
   g("massflow", svSensor(800, 260, true), V("massflow", 800, 290), L(800, 304, "Durchfluss"));
   /* The diverter valve's second way: flow up into the tank's coil and back
      out to the return line, so the picture shows where the one pump's water
@@ -3260,8 +3265,9 @@ function buildPlantSvg(p) {
     leg("M875,250 V221 H885", "flow", "dhw"),
     leg("M919,221 H943 V162", "ret", "dhw"),
     svTank(885, 196, 34, 50), L(902, 176, "Warmwasser"), V("dhw", 902, 190));
-  g("heater", svHeater(730, 218), L(730, 176, "Heizstab"), V("heater", 730, 190));
-  g("buffer", svTank(783, 196, 34, 50), L(800, 176, "Puffer"), V("buf", 800, 190));
+  /* In the common flow, before the diverter valve: it heats both ways. */
+  g("heater", svHeater(700, 260), V("heater", 700, 230), L(700, 244, "Heizstab"));
+  g("buffer", svTank(790, 196, 34, 50), L(807, 176, "Puffer"), V("buf", 807, 190));
   /* heating circuits as a row of boxes below the flow line */
   [1, 2, 3, 4].forEach((n, i) => {
     const x = 700 + i * 84;

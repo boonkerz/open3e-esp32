@@ -15,6 +15,7 @@ stehen. Die Liste betrifft nur die Erkennung und das Bild.
 | --- | --- | --- | --- |
 | Vitocal 252-A (Innengerät AWOT-E-AC 251.A16, Außeneinheit A06, 230 V) | Wärmepumpe, Split | Kältekreis und Hydraulik | läuft dauerhaft, Anlage des Autors |
 | Vitocal 150-A (Innengerät AWMIW.A1.19, Außeneinheit AWMOF-151.A1.13, 400 V) | Wärmepumpe | Kältekreis und Hydraulik | aus eingereichten Daten, vom Besitzer in Betrieb |
+| Vitocal 250-A (Innengerät AWMIW.A1.19, Außeneinheit AWMOF-251.A1.10, 400 V) | Wärmepumpe mit Kühlung | Kältekreis und Hydraulik | aus eingereichten Daten, vom Besitzer in Betrieb |
 | Vitodens 300-W (B3HG) | Gas-Brennwert | Kessel und Hydraulik | aus eingereichten Daten |
 | Vitodens 333-F | Gas-Brennwert mit Speicher | Kessel und Hydraulik | am Gerät bestätigt, Umschaltventil in beiden Stellungen |
 | Vitodens 343-F mit Solarthermie | Gas-Brennwert mit Solarspeicher | Kessel, Hydraulik und Solarkreis | am Gerät bestätigt, kein Beispielbild |
@@ -41,6 +42,17 @@ eingereicht hat; Durchfluss und Ventilstellung sind Beispielwerte, weil sie in
 der Sondierung fehlen.
 
 ![Schema einer Vitocal 150-A](img/anlagen/vitocal-150-a.png)
+
+### Vitocal 250-A
+
+10 kW mit Kühlfunktion, 200-l-Puffer, gemischtem Heiz-/Kühlkreis 2 für die
+Fußbodenheizung, 8-kW-Heizstab in der Inneneinheit und Warmwasserspeicher
+Vitocell 100-V. Das Bild ist aus den Dateien erzeugt, die der Besitzer in
+[Diskussion 33](https://github.com/boonkerz/open3e-esp32/discussions/33)
+eingereicht hat, mit den Werten seiner Sondierung. Die Ventilstellung und die
+Jahresarbeitszahl fehlen darin und stehen deshalb auf „–“.
+
+![Schema einer Vitocal 250-A](img/anlagen/vitocal-250-a.png)
 
 ## Gas-Brennwertkessel
 
