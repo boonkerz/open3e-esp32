@@ -910,9 +910,16 @@ static void ha_disco_walk_selection(bool clear)
     char *raw = app_config_read_file(CFG_POINTS_PATH);
     cJSON *root = raw ? cJSON_Parse(raw) : NULL;
     free(raw);
+    /* No selection yet (never scanned, e.g. a pin-only setup without CAN)
+     * is an empty one: the datapoints are skipped, but contacts, probes,
+     * grid charging and the plant image below are still announced
+     * (textlastig, #27). */
     if (!cJSON_IsArray(root)) {
         cJSON_Delete(root);
-        return;
+        root = cJSON_CreateArray();
+        if (!root) {
+            return;
+        }
     }
 
     char dev_id[32];

@@ -84,7 +84,7 @@ void mqtt_pub_topic(char *out, size_t out_sz, uint16_t ecu, uint16_t did,
                                                      : (did_name ? did_name : ""));
 }
 
-char *app_config_read_file(const char *path) { (void)path; return strdup(g_points); }
+char *app_config_read_file(const char *path) { (void)path; return g_points ? strdup(g_points) : NULL; }
 
 /* The record of what was announced: absent until a test stores one, the
  * state of a gateway updated from a firmware without it. */
@@ -165,7 +165,7 @@ static void reset(const char *points, const char *cmnd, const char *mode)
     for (size_t i = 0; i < g_n; i++) { free(g_msgs[i].topic); free(g_msgs[i].payload); }
     g_n = 0;
     free(g_points);
-    g_points = strdup(points);
+    g_points = points ? strdup(points) : NULL;
     memset(&g_cfg, 0, sizeof(g_cfg));
     memset(&g_sys, 0, sizeof(g_sys));
     g_cfg.enabled = true;
@@ -738,6 +738,15 @@ int main(int argc, char **argv)
     m = find("homeassistant/sensor/open3e_112233/ow_110000aabbccdd28/config");
     ok("a probe that went away is retracted",
        m != NULL && m->payload[0] == '\0', m ? m->payload : "(never published)");
+
+    /* No datapoint selection at all -- a gateway that has never scanned,
+     * used only for its pins (#27). The probe must still be announced. */
+    reset(NULL, "open3e-vent/cmnd", "flat");
+    set_probe_pin();
+    ha_disco_publish_all();
+    m = find("homeassistant/sensor/open3e_112233/ow_5a0000123456ab28/config");
+    ok("without a selection, a probe is still announced",
+       m != NULL && m->payload[0], m ? "(empty)" : "(never published)");
 
     printf("%s: %zu discovery messages inspected\n", fail ? "FAILED" : "ha_disco", g_n);
     return fail ? 1 : 0;
