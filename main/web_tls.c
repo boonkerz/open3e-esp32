@@ -46,11 +46,15 @@ static bool generate(void)
         return false;
     }
 
+    /* Copy the key material into a normal PK context instead of wrapping the
+     * PSA key. mbedtls_pk_write_key_pem() on an opaque key is fragile (the
+     * exported PEM is not reliably parseable again); a copied key is an
+     * ordinary EC key and survives the round trip through NVS. */
     mbedtls_pk_context key;
     mbedtls_pk_init(&key);
-    int rc = mbedtls_pk_wrap_psa(&key, key_id);
+    int rc = mbedtls_pk_copy_from_psa(key_id, &key);
     if (rc != 0) {
-        ESP_LOGE(TAG, "mbedtls_pk_wrap_psa: -0x%04x", (unsigned)-rc);
+        ESP_LOGE(TAG, "mbedtls_pk_copy_from_psa: -0x%04x", (unsigned)-rc);
         mbedtls_pk_free(&key);
         psa_destroy_key(key_id);
         return false;
@@ -164,21 +168,64 @@ static bool generate(void)
     return true;
 }
 
+/* The PEM buffers are not only strings in RAM; make sure they are also valid
+ * credentials before the server starts. A pair that does not parse is worse
+ * than no HTTPS: the listener accepts TCP and then drops every handshake, so
+ * the web interface looks dead instead of falling back to HTTP. */
+static bool creds_usable(void)
+{
+    mbedtls_x509_crt crt;
+    mbedtls_pk_context key;
+    mbedtls_x509_crt_init(&crt);
+    mbedtls_pk_init(&key);
+
+    int rc = mbedtls_x509_crt_parse(&crt, (const unsigned char *)certs.cert,
+                                    strlen(certs.cert) + 1);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "certificate does not parse: -0x%04x", (unsigned)-rc);
+    } else {
+        rc = mbedtls_pk_parse_key(&key, (const unsigned char *)certs.key,
+                                  strlen(certs.key) + 1, NULL, 0);
+        if (rc != 0) {
+            ESP_LOGE(TAG, "private key does not parse: -0x%04x", (unsigned)-rc);
+        } else {
+            rc = mbedtls_pk_check_pair(&crt.pk, &key);
+            if (rc != 0) {
+                ESP_LOGE(TAG, "certificate and key do not match: -0x%04x",
+                         (unsigned)-rc);
+            }
+        }
+    }
+
+    mbedtls_pk_free(&key);
+    mbedtls_x509_crt_free(&crt);
+    return rc == 0;
+}
+
 bool web_tls_ensure(web_tls_creds_t *out)
 {
     if (!loaded) {
         loaded = web_cert_get(&certs);
+        if (loaded && !creds_usable()) {
+            ESP_LOGW(TAG, "stored TLS credentials are unusable - regenerating");
+            web_cert_clear();
+            loaded = false;
+        }
     }
     if (!loaded) {
         loaded = generate();
     }
-    if (!loaded) {
+    if (!loaded || !creds_usable()) {
         return false;
     }
+    /* esp_https_server copies exactly this many bytes and hands them to
+     * mbedtls_x509_crt_parse()/mbedtls_pk_parse_key(). Both require the
+     * terminating NUL to be part of the length; without it every session
+     * fails before the first TLS record and looks like a TCP reset. */
     out->cert = certs.cert;
-    out->cert_len = strlen(certs.cert);
+    out->cert_len = strlen(certs.cert) + 1;
     out->key = certs.key;
-    out->key_len = strlen(certs.key);
+    out->key_len = strlen(certs.key) + 1;
     return true;
 }
 
