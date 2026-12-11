@@ -204,6 +204,13 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         snprintf(status.ip, sizeof(status.ip), IPSTR, IP2STR(&e->ip_info.ip));
         status.state = NET_STA_CONNECTED;
         status.retries = 0;
+        /* A fallback AP may still be up from a slow boot. The station is back,
+         * so stop treating this as provisioning: the web server watches this
+         * flag and returns to the configured (HTTPS) transport. */
+        if (setup_mode) {
+            setup_mode = false;
+            ESP_LOGI(TAG, "station is back - leaving setup mode");
+        }
         ESP_LOGI(TAG, "connected, ip %s", status.ip);
         start_time_sync();
         /* WireGuard waits for this: its handshake timestamps come from the
