@@ -13,6 +13,7 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "esp_https_server.h"
 #include "esp_log.h"
 #include "esp_rom_crc.h"
 #include "esp_system.h"
@@ -43,10 +44,14 @@
 #include "poller.h"
 #include "raw_relay.h"
 #include "sysinfo.h"
+#include "web_auth.h"
+#include "web_tls.h"
 #include "wg_link.h"
 
 static const char *TAG = "http";
 static httpd_handle_t server;
+static bool tls_server;
+static bool transport_watch_started;
 
 /* Restart after the handler has returned.
  *
@@ -298,8 +303,9 @@ static esp_err_t h_status(httpd_req_t *r)
     o3e_buf_t b;
     o3e_buf_init(&b);
     /* The first chunk below carries two version strings of up to 31 bytes
-     * each plus the database version; 512 was within reach of truncation. */
-    char t[640];
+     * each plus the database version and the security flags; 768 leaves room
+     * even for an unusually long build date. */
+    char t[768];
 
     ota_info_t ota;
     ota_info(&ota);
@@ -343,7 +349,8 @@ static esp_err_t h_status(httpd_req_t *r)
              "\"heapFree\": %u, \"heapMin\": %u, \"writeEnabled\": %s, "
              "\"rawWriteEnabled\": %s, \"rawApiVersion\": %u, "
              "\"partition\": \"%s\", \"pendingVerify\": %s, "
-             "\"clock\": \"%s\", \"clockValid\": %s, ",
+             "\"clock\": \"%s\", \"clockValid\": %s, "
+             "\"authEnabled\": %s, \"https\": %s, ",
              app->version, version, app->date, app->time, elf_sha, app->idf_ver,
              o3e_db_version(), o3e_db_is_open() ? "true" : "false",
              (unsigned)o3e_db_count(),
@@ -353,7 +360,9 @@ static esp_err_t h_status(httpd_req_t *r)
              sys.write_enabled ? "true" : "false",
              sys.raw_write_enabled ? "true" : "false", RAW_API_VERSION,
              ota.running, ota.pending_verify ? "true" : "false",
-             clock_str, net_time_valid() ? "true" : "false");
+             clock_str, net_time_valid() ? "true" : "false",
+             web_auth_enabled() ? "true" : "false",
+             tls_server ? "true" : "false");
     o3e_buf_adds(&b, t);
 
     snprintf(t, sizeof(t),
@@ -1838,10 +1847,17 @@ static esp_err_t h_export(httpd_req_t *r)
     mqtt_cfg_t mq;
     sys_cfg_t sys;
     wg_cfg_t wg;
+    auth_cfg_t auth;
     wifi_cfg_get(&wifi);
     mqtt_cfg_get(&mq);
     sys_cfg_get(&sys);
     wg_cfg_get(&wg);
+    web_auth_get_config(&auth);
+
+    char hash_hex[CFG_AUTH_HASH_LEN * 2 + 1];
+    char salt_hex[CFG_AUTH_SALT_LEN * 2 + 1];
+    web_auth_export_hash(&auth, hash_hex, sizeof(hash_hex),
+                         salt_hex, sizeof(salt_hex));
 
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
@@ -1931,6 +1947,18 @@ static esp_err_t h_export(httpd_req_t *r)
     contacts_to_json(&b, &sys);
     o3e_buf_adds(&b, ", \"knx\": ");
     knx_to_json(&b, &sys);
+    o3e_buf_adds(&b, "}, \"security\": {\"authEnabled\": ");
+    o3e_buf_adds(&b, auth.enabled ? "true" : "false");
+    o3e_buf_adds(&b, ", \"apiProtected\": ");
+    o3e_buf_adds(&b, auth.api_protected ? "true" : "false");
+    o3e_buf_adds(&b, ", \"user\": ");
+    o3e_buf_add_json_str(&b, auth.user);
+    o3e_buf_adds(&b, ", \"passHash\": ");
+    o3e_buf_add_json_str(&b, hash_hex);
+    o3e_buf_adds(&b, ", \"salt\": ");
+    o3e_buf_add_json_str(&b, salt_hex);
+    o3e_buf_adds(&b, ", \"https\": ");
+    o3e_buf_adds(&b, sys.https_enabled ? "true" : "false");
     o3e_buf_adds(&b, "}, \"points\": ");
 
     if (b.oom || !b.buf ||
@@ -2157,6 +2185,61 @@ static bool import_apply(const cJSON *root, char *err, size_t err_sz)
         can_port_set_timing(sc.can_sample_permill, sc.can_sjw);
     }
 
+    const cJSON *jsec = cJSON_GetObjectItem(root, "security");
+    if (cJSON_IsObject(jsec)) {
+        auth_cfg_t auth;
+        auth_cfg_get(&auth);
+        const cJSON *v;
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jsec, "authEnabled"))) {
+            auth.enabled = cJSON_IsTrue(v);
+        }
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jsec, "apiProtected"))) {
+            auth.api_protected = cJSON_IsTrue(v);
+        }
+        if (cJSON_IsString(v = cJSON_GetObjectItem(jsec, "user"))) {
+            if (!v->valuestring[0] ||
+                strlen(v->valuestring) >= sizeof(auth.user) ||
+                strchr(v->valuestring, ':')) {
+                snprintf(err, err_sz, "die Sicherung hat einen ungültigen Benutzernamen");
+                return false;
+            }
+            snprintf(auth.user, sizeof(auth.user), "%s", v->valuestring);
+        }
+
+        const cJSON *hash = cJSON_GetObjectItem(jsec, "passHash");
+        const cJSON *salt = cJSON_GetObjectItem(jsec, "salt");
+        if (cJSON_IsString(hash) && cJSON_IsString(salt) &&
+            hash->valuestring[0] && salt->valuestring[0]) {
+            if (!web_auth_import_hash(&auth, hash->valuestring,
+                                      salt->valuestring)) {
+                snprintf(err, err_sz, "die gespeicherte Anmeldung ist unvollständig");
+                return false;
+            }
+        } else if (hash || salt) {
+            memset(auth.salt, 0, sizeof(auth.salt));
+            memset(auth.hash, 0, sizeof(auth.hash));
+            auth.have_hash = false;
+        }
+        if (auth.enabled && !auth.have_hash) {
+            snprintf(err, err_sz, "die Sicherung hat eine Anmeldung ohne Passwort");
+            return false;
+        }
+        if (!auth_cfg_set(&auth)) {
+            snprintf(err, err_sz, "die Anmeldung konnte nicht gespeichert werden");
+            return false;
+        }
+
+        sys_cfg_t sc;
+        sys_cfg_get(&sc);
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jsec, "https"))) {
+            sc.https_enabled = cJSON_IsTrue(v);
+            if (!sys_cfg_set(&sc)) {
+                snprintf(err, err_sz, "HTTPS konnte nicht gespeichert werden");
+                return false;
+            }
+        }
+    }
+
     const cJSON *jp = cJSON_GetObjectItem(root, "points");
     if (cJSON_IsArray(jp) && !write_section(jp, CFG_POINTS_PATH)) {
         snprintf(err, err_sz, "could not write the datapoint selection");
@@ -2267,6 +2350,21 @@ static esp_err_t h_settings_get(httpd_req_t *r)
     o3e_buf_adds(&b, wg.private_key[0] ? "true" : "false");
     o3e_buf_adds(&b, ", \"hasPresharedKey\": ");
     o3e_buf_adds(&b, wg.preshared_key[0] ? "true" : "false");
+
+    auth_cfg_t auth;
+    web_auth_get_config(&auth);
+    o3e_buf_adds(&b, "}, \"security\": {\"authEnabled\": ");
+    o3e_buf_adds(&b, auth.enabled ? "true" : "false");
+    o3e_buf_adds(&b, ", \"apiProtected\": ");
+    o3e_buf_adds(&b, auth.api_protected ? "true" : "false");
+    o3e_buf_adds(&b, ", \"user\": ");
+    o3e_buf_add_json_str(&b, auth.user);
+    o3e_buf_adds(&b, ", \"hasPassword\": ");
+    o3e_buf_adds(&b, auth.have_hash ? "true" : "false");
+    o3e_buf_adds(&b, ", \"https\": ");
+    o3e_buf_adds(&b, sys.https_enabled ? "true" : "false");
+    o3e_buf_adds(&b, ", \"httpsActive\": ");
+    o3e_buf_adds(&b, tls_server ? "true" : "false");
     o3e_buf_adds(&b, "}}");
 
     esp_err_t e = send_json(r, b.buf ? b.buf : "{}");
@@ -2414,6 +2512,7 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     if (!j) {
         return send_err(r, 400, "not valid JSON");
     }
+    bool restart = false;
 
     const cJSON *jm = cJSON_GetObjectItem(j, "mqtt");
     if (cJSON_IsObject(jm)) {
@@ -2585,8 +2684,85 @@ static esp_err_t h_settings_put(httpd_req_t *r)
         setenv("TZ", sys.tz, 1);
         tzset();
     }
+
+    const cJSON *jsec = cJSON_GetObjectItem(j, "security");
+    if (cJSON_IsObject(jsec)) {
+        auth_cfg_t auth;
+        auth_cfg_get(&auth);
+        const auth_cfg_t before = auth;
+        const cJSON *v;
+
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jsec, "authEnabled"))) {
+            auth.enabled = cJSON_IsTrue(v);
+        }
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jsec, "apiProtected"))) {
+            auth.api_protected = cJSON_IsTrue(v);
+        }
+        if (cJSON_IsString(v = cJSON_GetObjectItem(jsec, "user"))) {
+            if (!v->valuestring[0] ||
+                strlen(v->valuestring) >= sizeof(auth.user) ||
+                strchr(v->valuestring, ':')) {
+                cJSON_Delete(j);
+                return send_err(r, 400,
+                                "der Benutzername muss 1 bis 31 Zeichen haben "
+                                "und darf keinen Doppelpunkt enthalten");
+            }
+            snprintf(auth.user, sizeof(auth.user), "%s", v->valuestring);
+        }
+
+        /* An absent password keeps the stored one. The UI only sends the field
+         * when the user actually typed something. */
+        if (cJSON_IsString(v = cJSON_GetObjectItem(jsec, "pass")) &&
+            v->valuestring[0]) {
+            char err[128] = "";
+            if (!web_auth_set_password(&auth, v->valuestring, err, sizeof(err))) {
+                cJSON_Delete(j);
+                return send_err(r, 400, err);
+            }
+        }
+        if (auth.enabled && !auth.have_hash) {
+            cJSON_Delete(j);
+            return send_err(r, 400, "zum Aktivieren braucht die Anmeldung ein Passwort");
+        }
+        if (!auth_cfg_set(&auth)) {
+            cJSON_Delete(j);
+            return send_err(r, 500, "die Anmeldung konnte nicht gespeichert werden");
+        }
+        if (auth.enabled != before.enabled ||
+            auth.api_protected != before.api_protected ||
+            strcmp(auth.user, before.user) != 0 ||
+            auth.have_hash != before.have_hash ||
+            (auth.have_hash &&
+             memcmp(auth.hash, before.hash, sizeof(auth.hash)) != 0)) {
+            restart = true;
+        }
+
+        sys_cfg_t sys;
+        sys_cfg_get(&sys);
+        if (cJSON_IsBool(v = cJSON_GetObjectItem(jsec, "https"))) {
+            bool on = cJSON_IsTrue(v);
+            if (on != sys.https_enabled) {
+                sys.https_enabled = on;
+                if (!sys_cfg_set(&sys)) {
+                    cJSON_Delete(j);
+                    return send_err(r, 500, "HTTPS konnte nicht gespeichert werden");
+                }
+                restart = true;
+            }
+        }
+        if (sel_bool(jsec, "regenerateCert", false)) {
+            web_tls_forget();
+            restart = true;
+        }
+    }
+
     cJSON_Delete(j);
-    return send_json(r, "{\"ok\": true}");
+    send_json(r, restart ? "{\"ok\": true, \"restarting\": true}"
+                         : "{\"ok\": true}");
+    if (restart) {
+        restart_soon(800);
+    }
+    return ESP_OK;
 }
 
 /* Shared body pump for the three uploads. Streaming is not an optimisation
@@ -2794,7 +2970,7 @@ static esp_err_t h_reset(httpd_req_t *r)
     const cJSON *what = j ? cJSON_GetObjectItem(j, "what") : NULL;
     if (!cJSON_IsString(what)) {
         cJSON_Delete(j);
-        return send_err(r, 400, "what must be one of: points, scan, mqtt, all");
+        return send_err(r, 400, "what must be one of: points, scan, mqtt, security, all");
     }
     char scope[24];
     snprintf(scope, sizeof(scope), "%s", what->valuestring);
@@ -2817,6 +2993,14 @@ static esp_err_t h_reset(httpd_req_t *r)
         memset(&mq, 0, sizeof(mq));
         mqtt_cfg_set(&mq);
         mqtt_pub_restart();
+    } else if (!strcmp(scope, "security")) {
+        auth_cfg_clear();
+        web_tls_forget();
+        sys_cfg_t sys;
+        sys_cfg_get(&sys);
+        sys.https_enabled = false;
+        sys_cfg_set(&sys);
+        restart = true;
     } else if (!strcmp(scope, "all")) {
         ha_disco_clear_all();
         remove(CFG_POINTS_PATH);
@@ -2826,6 +3010,8 @@ static esp_err_t h_reset(httpd_req_t *r)
         mqtt_cfg_set(&mq);
         wg_cfg_clear();
         wg_link_restart();
+        auth_cfg_clear();
+        web_tls_forget();
         sys_cfg_t sys;
         memset(&sys, 0, sizeof(sys));
         sys_cfg_set(&sys);
@@ -2835,7 +3021,7 @@ static esp_err_t h_reset(httpd_req_t *r)
          * that, which says what it does. */
         restart = true;
     } else {
-        return send_err(r, 400, "what must be one of: points, scan, mqtt, all");
+        return send_err(r, 400, "what must be one of: points, scan, mqtt, security, all");
     }
 
     ESP_LOGW(TAG, "reset: %s", scope);
@@ -3033,19 +3219,87 @@ static const httpd_uri_t routes[] = {
 
 #define N_ROUTES (sizeof(routes) / sizeof(routes[0]))
 
+/* Every route goes through the same gate. The real handler travels in
+ * `user_ctx`; keeping it in one table entry means a new endpoint cannot
+ * forget the login check by accident. */
+typedef struct {
+    esp_err_t (*fn)(httpd_req_t *);
+} route_impl_t;
+
+static route_impl_t route_impls[N_ROUTES];
+
+static esp_err_t guarded(httpd_req_t *r)
+{
+    if (!web_auth_allow(r)) {
+        /* The 401/429 has already been sent; ESP_OK keeps the server from
+         * logging a handler failure for the normal "please log in" case. */
+        return ESP_OK;
+    }
+    const route_impl_t *impl = r->user_ctx;
+    return impl ? impl->fn(r) : ESP_FAIL;
+}
+
 /* Checked here rather than discovered on the device: exceeding the budget does
  * not degrade anything, it stops the server starting, and a gateway with no web
  * interface can only be recovered over a cable. */
 #define HTTPD_CLIENT_SOCKETS 12
+/* A TLS connection costs far more RAM than a plain one -- the IDF default
+ * config notes about 40 KiB per socket and reduces the default to four. Six
+ * browser connections all kept alive would not fit next to Wi-Fi and the
+ * datapoint tables; four with LRU purge is the safer trade. */
+#define HTTPD_TLS_SOCKETS     4
 _Static_assert(CONFIG_LWIP_MAX_SOCKETS >= HTTPD_CLIENT_SOCKETS + 3,
                "LWIP_MAX_SOCKETS must leave room for the HTTP server's own three");
 
+/* The server is started once at boot, but setup mode can begin later: when the
+ * stored WLAN stays unreachable for a minute, net_prov raises the setup AP
+ * alongside the station. Restart the server when that happens so the setup AP
+ * speaks HTTP -- a captive portal cannot answer a certificate warning. */
+static void transport_watch(void *arg)
+{
+    (void)arg;
+    bool setup = net_prov_is_setup_mode();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        bool now = net_prov_is_setup_mode();
+        if (now == setup) {
+            continue;
+        }
+        setup = now;
+        ESP_LOGI(TAG, "setup mode %s - restarting the web server as %s",
+                 now ? "began" : "ended", now ? "HTTP" : "the configured transport");
+        httpd_api_stop();
+        if (!httpd_api_start()) {
+            ESP_LOGE(TAG, "web server could not be restarted after setup mode");
+        }
+    }
+}
+
 bool httpd_api_start(void)
 {
+    /* The login must be in RAM before the first request can arrive. */
+    web_auth_init();
+
+    sys_cfg_t sys;
+    sys_cfg_get(&sys);
+    /* A captive portal has no way to answer an HTTPS certificate warning, and
+     * the setup AP already has its own WPA2 password. While the device is
+     * being provisioned it always speaks plain HTTP. */
+    bool want_https = sys.https_enabled && !net_prov_is_setup_mode();
+    if (sys.https_enabled && !want_https) {
+        ESP_LOGI(TAG, "setup mode: serving HTTP on port 80 despite HTTPS setting");
+    }
+
+    web_tls_creds_t creds = { 0 };
+    if (want_https && !web_tls_ensure(&creds)) {
+        ESP_LOGE(TAG, "no HTTPS certificate available - falling back to HTTP");
+        want_https = false;
+    }
+
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.max_uri_handlers = N_ROUTES;
-    cfg.stack_size = 8192;
+    cfg.stack_size = want_https ? 10240 : 8192;
     /* Chrome opens up to six connections to one host and keeps them alive, so
      * the browser alone can reach the default limit of seven; the next request
      * then closes the oldest, which lands on whichever answer took longest to
@@ -3056,7 +3310,7 @@ bool httpd_api_start(void)
      * and the sum may not exceed LWIP_MAX_SOCKETS. That is raised to sixteen
      * in sdkconfig.defaults -- setting this alone stops the server starting at
      * all, which is a worse failure than the one it was meant to fix. */
-    cfg.max_open_sockets = HTTPD_CLIENT_SOCKETS;
+    cfg.max_open_sockets = want_https ? HTTPD_TLS_SOCKETS : HTTPD_CLIENT_SOCKETS;
     /* Still on: running out should cost the oldest idle connection, not the
      * ability to answer at all. */
     cfg.lru_purge_enable = true;
@@ -3065,31 +3319,79 @@ bool httpd_api_start(void)
     cfg.recv_wait_timeout = 30;
     cfg.send_wait_timeout = 30;
 
-    if (httpd_start(&server, &cfg) != ESP_OK) {
+    esp_err_t started = ESP_FAIL;
+    if (want_https) {
+        httpd_ssl_config_t scfg = HTTPD_SSL_CONFIG_DEFAULT();
+        scfg.httpd = cfg;
+        /* The default keeps the control port next to the secure one. */
+        scfg.httpd.ctrl_port = ESP_HTTPD_DEF_CTRL_PORT + 1;
+        scfg.servercert = (const uint8_t *)creds.cert;
+        scfg.servercert_len = creds.cert_len;
+        scfg.prvtkey_pem = (const uint8_t *)creds.key;
+        scfg.prvtkey_len = creds.key_len;
+        scfg.transport_mode = HTTPD_SSL_TRANSPORT_SECURE;
+        scfg.port_secure = 443;
+        scfg.tls_handshake_timeout_ms = 10000;
+        started = httpd_ssl_start(&server, &scfg);
+        if (started != ESP_OK) {
+            ESP_LOGE(TAG, "could not start the HTTPS server: %s",
+                     esp_err_to_name(started));
+            /* Serve plain HTTP rather than leave the device unreachable. The
+             * status page reports https=false, so this is visible. */
+            server = NULL;
+            want_https = false;
+        }
+    }
+    if (!want_https) {
+        /* Undo the TLS budget in case the secure start failed above. */
+        cfg.stack_size = 8192;
+        cfg.max_open_sockets = HTTPD_CLIENT_SOCKETS;
+        started = httpd_start(&server, &cfg);
+    }
+    tls_server = want_https && started == ESP_OK;
+    if (started != ESP_OK) {
         ESP_LOGE(TAG, "could not start the HTTP server");
         return false;
     }
 
     for (size_t i = 0; i < N_ROUTES; i++) {
-        esp_err_t e = httpd_register_uri_handler(server, &routes[i]);
+        route_impls[i].fn = routes[i].handler;
+        httpd_uri_t handler = routes[i];
+        handler.handler = guarded;
+        handler.user_ctx = &route_impls[i];
+        esp_err_t e = httpd_register_uri_handler(server, &handler);
         if (e != ESP_OK) {
             /* Never silent again: losing the wildcard takes the whole
              * interface down and looks like a corrupt filesystem. */
             ESP_LOGE(TAG, "could not register %s: %s", routes[i].uri,
                      esp_err_to_name(e));
-            httpd_stop(server);
-            server = NULL;
+            httpd_api_stop();
             return false;
         }
     }
-    ESP_LOGI(TAG, "HTTP server listening on port 80, %u routes", (unsigned)N_ROUTES);
+    ESP_LOGI(TAG, "HTTP server listening on port %u (%s), %u routes",
+             (unsigned)(tls_server ? 443 : 80), tls_server ? "https" : "http",
+             (unsigned)N_ROUTES);
+    if (!transport_watch_started) {
+        transport_watch_started = true;
+        if (xTaskCreate(transport_watch, "web-transport", 10240, NULL, 3, NULL) != pdPASS) {
+            transport_watch_started = false;
+            ESP_LOGW(TAG, "could not start the setup-mode transport watcher");
+        }
+    }
     return true;
 }
 
 void httpd_api_stop(void)
 {
-    if (server) {
-        httpd_stop(server);
-        server = NULL;
+    if (!server) {
+        return;
     }
+    if (tls_server) {
+        httpd_ssl_stop(server);
+    } else {
+        httpd_stop(server);
+    }
+    server = NULL;
+    tls_server = false;
 }

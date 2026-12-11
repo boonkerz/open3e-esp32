@@ -587,6 +587,7 @@
     <button data-sub="evcc">evcc</button>
     <button data-sub="bus">Bus</button>
     <button data-sub="device">Gerät</button>
+    <button data-sub="security">Sicherheit</button>
     <button data-sub="maint">Wartung</button>
   </nav>
 
@@ -928,6 +929,68 @@
     <label><span>Zeitzone (POSIX)</span><input type="text" id="sys-tz"></label>
     <p class="small muted" style="margin:-4px 0 12px">Wird für die Zeit- und
       Datums-Codecs gebraucht, die open3e in lokaler Zeit ausgibt.</p>
+  </div>
+  </div>
+
+  <div class="subpanel" id="sub-security">
+  <div class="card" id="card-security">
+    <h2>Anmeldung</h2>
+    <p class="hint">Optional. Ohne Anmeldung verhält sich das Gerät wie bisher;
+      die Einstellung ist standardmäßig aus. Der Browser fragt beim ersten
+      Aufruf nach Benutzer und Passwort. Das Passwort wird nur als gesalzener
+      Hash gespeichert. Über HTTP geht es bei jeder Anfrage im Klartext über
+      das Netz — für echten Schutz zusätzlich HTTPS einschalten.</p>
+    <label class="small"><input type="checkbox" id="sec-auth"> Anmeldung für die
+      Weboberfläche verlangen</label>
+    <div class="row">
+      <label><span>Benutzer</span><input type="text" id="sec-user"
+        autocomplete="username" maxlength="31" placeholder="admin"></label>
+      <label><span>Neues Passwort</span><input type="password" id="sec-pass"
+        autocomplete="new-password" maxlength="64" placeholder="unverändert"></label>
+      <label><span>Passwort wiederholen</span><input type="password" id="sec-pass2"
+        autocomplete="new-password" maxlength="64"></label>
+    </div>
+    <p class="small muted" style="margin:-4px 0 12px">Mindestens 8 Zeichen. Leer
+      lassen behält das bisherige Passwort.</p>
+    <label class="small"><input type="checkbox" id="sec-api"> Auch die API
+      schützen (<span class="mono">/api/*</span>)</label>
+    <p class="small muted" style="margin:-4px 0 12px" id="sec-api-note">Ohne
+      API-Schutz bleibt ioBroker.e3oncan ohne Zugangsdaten lauffähig. Wer die
+      API kennt, kann das Gerät dann aber ohne Passwort steuern — die Anmeldung
+      schützt in diesem Fall nur die Oberfläche.</p>
+    <div class="warnbox">
+      <b>Passwort vergessen?</b> Dann hilft nur noch
+      <i>Einstellungen → Wartung → Alles außer WLAN</i> (solange die Anmeldung
+      noch offen ist) oder ein Zurücksetzen über die serielle Schnittstelle.
+      Entsprechend sorgfältig aufbewahren.
+    </div>
+  </div>
+
+  <div class="card" id="card-https">
+    <h2>HTTPS</h2>
+    <p class="hint">Unabhängig von der Anmeldung. Das Gerät erzeugt beim ersten
+      Einschalten ein eigenes, selbstsigniertes Zertifikat. Der Browser zeigt
+      deshalb eine Zertifikatswarnung; die Verbindung ist trotzdem verschlüsselt
+      und das Passwort geht nicht mehr im Klartext über das Netz. Danach ist nur
+      noch <span class="mono">https://…:443</span> erreichbar, nicht mehr
+      Port 80. Clients wie ioBroker müssen HTTPS und das Zertifikat akzeptieren,
+      sonst funktionieren sie nicht mehr.</p>
+    <label class="small"><input type="checkbox" id="sec-https"> Nur HTTPS
+      verwenden (selbstsigniertes Zertifikat)</label>
+    <p class="small muted" id="sec-https-state" style="margin:8px 0 12px"></p>
+    <div class="row">
+      <button class="btn sec" id="sec-regen" style="flex:0 0 auto">Zertifikat neu
+        erzeugen</button>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">Ein neues Zertifikat ist nach
+      einer Änderung des Gerätenamens sinnvoll. Das Gerät startet dabei neu.</p>
+    <div class="warnbox" style="margin-top:12px">
+      <b>Einrichtungs-Hotspot:</b> Solange das Gerät im Einrichtungsmodus ist,
+      bleibt die Oberfläche über HTTP auf <span class="mono">192.168.4.1</span>
+      erreichbar. Bricht das WLAN später weg und der Hotspot wird zusätzlich
+      aufgespannt, gilt die HTTPS-Einstellung auch dort — das Captive Portal
+      kann dann nicht mehr automatisch erscheinen.
+    </div>
   </div>
   </div>
 

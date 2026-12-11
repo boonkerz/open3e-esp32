@@ -19,6 +19,16 @@ Erkennung, Scan-Delegation) sowie für die Gegenseite in ioBroker.e3oncan,
 das als erste Software diesen Weg nutzt. Siehe auch die kurze Übersicht unter
 [Rohdaten für externe Integrationen](rohdaten.md).
 
+**Anmeldung:** Die Weboberfläche kann optional ein Passwort verlangen
+(siehe [Sicherheit](sicherheit.md)). Für diese API ist nur der Modus
+*„API-Schutz aus“* kompatibel: Dann bleibt `/api/*` ohne Zugangsdaten
+erreichbar, während die Oberfläche geschützt ist. Mit *„Auch die API
+schützen“* antwortet jeder Aufruf ohne gültige Basic-Auth mit `401`;
+ioBroker.e3oncan sendet heute keine Zugangsdaten und kann die Schnittstelle
+dann nicht mehr nutzen. Außerdem erwartet der Adapter `http://`; mit
+eingeschaltetem HTTPS (self-signed, Port 443) funktioniert er ebenfalls nicht
+ohne Anpassung.
+
 **Umsetzungsstand:** Abschnitt 1 (REST rawread/rawwrite, ohne Service 0x77)
 und der `rawApiVersion`/`rawWriteEnabled`-Teil von Abschnitt 3 sind
 implementiert, geflasht und **Ende-zu-Ende gegen die Simulator-Umgebung

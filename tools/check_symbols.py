@@ -22,7 +22,8 @@ MAIN = Path(__file__).resolve().parent.parent / "main"
 # Functions belonging to this project, by module prefix.
 PREFIXES = ("o3e_", "isotp_", "uds_", "can_", "e3_scan_", "ha_disco_",
             "mqtt_pub_", "mqtt_cmnd_", "net_prov_", "poller_", "httpd_api_",
-            "app_config_", "wifi_cfg_", "mqtt_cfg_", "sys_cfg_")
+            "app_config_", "wifi_cfg_", "mqtt_cfg_", "sys_cfg_",
+            "auth_cfg_", "web_cert_", "web_auth_", "web_tls_")
 
 DECL = re.compile(
     r"^[A-Za-z_][\w \t\*]*?\b(?P<name>[a-z_][\w]*)\s*\([^;{]*\)\s*;", re.M)

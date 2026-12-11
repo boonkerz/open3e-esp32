@@ -385,6 +385,7 @@ void sys_cfg_get(sys_cfg_t *out)
                    "0x451,0x441");
     nvs_get_str_or(h, "raw_ids", out->raw_canids, sizeof(out->raw_canids), "");
     nvs_get_str_or(h, "tz", out->tz, sizeof(out->tz), tz_default);
+    out->https_enabled = nvs_get_u8_or(h, "https_on", 0) != 0;
     out->grid_ecu = (uint16_t)nvs_get_u16_or(h, "grid_ecu", 0);
     out->grid_watts = (uint16_t)nvs_get_u16_or(h, "grid_w", 2000);
     out->grid_minutes = (uint16_t)nvs_get_u16_or(h, "grid_min", 15);
@@ -442,6 +443,7 @@ bool sys_cfg_set(const sys_cfg_t *in)
                 in->collect_canids[0] ? in->collect_canids : "0x451,0x441");
     nvs_set_str(h, "raw_ids", in->raw_canids);
     nvs_set_str(h, "tz", in->tz);
+    nvs_set_u8(h, "https_on", in->https_enabled ? 1 : 0);
     nvs_set_u16(h, "grid_ecu", in->grid_ecu);
     nvs_set_u16(h, "grid_w", in->grid_watts ? in->grid_watts : 2000);
     nvs_set_u16(h, "grid_min", in->grid_minutes ? in->grid_minutes : 15);
@@ -481,7 +483,144 @@ bool sys_cfg_set(const sys_cfg_t *in)
 }
 
 /* ------------------------------------------------------------------ */
-/* Selection file entries                                               */
+/* Web interface login                                                 */
+/*
+ * Defaults deliberately describe a device that has never been locked down:
+ * login off, user "admin", no password. Enabling the login without a password
+ * is refused by the caller, not silently turned into a bypass.
+ */
+static void auth_defaults(auth_cfg_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    snprintf(out->user, sizeof(out->user), "admin");
+    out->api_protected = true;
+}
+
+void auth_cfg_get(auth_cfg_t *out)
+{
+    auth_defaults(out);
+
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    out->enabled = nvs_get_u8_or(h, "auth_on", 0) != 0;
+    out->api_protected = nvs_get_u8_or(h, "auth_api", 1) != 0;
+    nvs_get_str_or(h, "auth_user", out->user, sizeof(out->user), "admin");
+    if (!out->user[0]) {
+        snprintf(out->user, sizeof(out->user), "admin");
+    }
+
+    size_t salt_len = sizeof(out->salt);
+    size_t hash_len = sizeof(out->hash);
+    bool salt_ok = nvs_get_blob(h, "auth_salt", out->salt, &salt_len) == ESP_OK &&
+                   salt_len == sizeof(out->salt);
+    bool hash_ok = nvs_get_blob(h, "auth_hash", out->hash, &hash_len) == ESP_OK &&
+                   hash_len == sizeof(out->hash);
+    out->have_hash = salt_ok && hash_ok;
+    nvs_close(h);
+}
+
+bool auth_cfg_set(const auth_cfg_t *in)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    nvs_set_u8(h, "auth_on", in->enabled ? 1 : 0);
+    nvs_set_u8(h, "auth_api", in->api_protected ? 1 : 0);
+    nvs_set_str(h, "auth_user", in->user[0] ? in->user : "admin");
+    if (in->have_hash) {
+        nvs_set_blob(h, "auth_salt", in->salt, sizeof(in->salt));
+        nvs_set_blob(h, "auth_hash", in->hash, sizeof(in->hash));
+    } else {
+        nvs_erase_key(h, "auth_salt");
+        nvs_erase_key(h, "auth_hash");
+    }
+    bool ok = nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+bool auth_cfg_clear(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    static const char *keys[] = {
+        "auth_on", "auth_api", "auth_user", "auth_salt", "auth_hash",
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        nvs_erase_key(h, keys[i]);
+    }
+    bool ok = nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* TLS certificate                                                     */
+
+bool web_cert_get(web_cert_t *out)
+{
+    memset(out, 0, sizeof(*out));
+
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    size_t cert_len = sizeof(out->cert);
+    size_t key_len = sizeof(out->key);
+    bool ok = nvs_get_blob(h, "https_cert", out->cert, &cert_len) == ESP_OK &&
+              cert_len > 1 && cert_len <= sizeof(out->cert) &&
+              nvs_get_blob(h, "https_key", out->key, &key_len) == ESP_OK &&
+              key_len > 1 && key_len <= sizeof(out->key);
+    nvs_close(h);
+    if (!ok) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    /* Both blobs are stored with their terminating NUL; make sure a corrupt
+     * block cannot make the TLS layer read past the buffer. */
+    out->cert[sizeof(out->cert) - 1] = '\0';
+    out->key[sizeof(out->key) - 1] = '\0';
+    return true;
+}
+
+bool web_cert_set(const web_cert_t *in)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    size_t cert_len = strnlen(in->cert, sizeof(in->cert));
+    size_t key_len = strnlen(in->key, sizeof(in->key));
+    if (cert_len >= sizeof(in->cert)) {
+        cert_len = sizeof(in->cert) - 1;
+    }
+    if (key_len >= sizeof(in->key)) {
+        key_len = sizeof(in->key) - 1;
+    }
+    nvs_set_blob(h, "https_cert", in->cert, cert_len + 1);
+    nvs_set_blob(h, "https_key", in->key, key_len + 1);
+    bool ok = nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+bool web_cert_clear(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    nvs_erase_key(h, "https_cert");
+    nvs_erase_key(h, "https_key");
+    bool ok = nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
 
 bool sel_is_em380(const struct cJSON *entry)
 {
