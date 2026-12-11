@@ -23,6 +23,9 @@ tasks:
         docker run --rm \
           --user "$(id -u):$(id -g)" \
           -e HOME=/tmp/idf-home \
+          -e GIT_CONFIG_COUNT=1 \
+          -e GIT_CONFIG_KEY_0=safe.directory \
+          -e GIT_CONFIG_VALUE_0='*' \
           -v "{{.TASKFILE_DIR}}":/project:Z \
           -w /project \
           {{.IDF_IMAGE}} \
