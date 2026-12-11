@@ -1112,8 +1112,40 @@ static void publish_hold_entity(const mqtt_cfg_t *cfg, const char *dev_id,
     publish_extra_entity(cfg, dev_id, component, object, name, state, NULL, extra, clear);
 }
 
+/* Is there a battery storage to charge? One configured for grid charging,
+ * or a Vitocharge (EMCU) in the scan. Without one the six entities below
+ * would be controls for nothing (textlastig, #27). */
+static bool storage_present(void)
+{
+    sys_cfg_t sys;
+    sys_cfg_get(&sys);
+    if (sys.grid_ecu) {
+        return true;
+    }
+    char *raw = app_config_read_file(CFG_SYSTEM_PATH);
+    cJSON *root = raw ? cJSON_Parse(raw) : NULL;
+    free(raw);
+    bool found = false;
+    const cJSON *dev;
+    cJSON_ArrayForEach(dev, cJSON_GetObjectItem(root, "devices")) {
+        const cJSON *prop = cJSON_GetObjectItem(dev, "prop");
+        if (cJSON_IsString(prop) && strncmp(prop->valuestring, "EMCU", 4) == 0) {
+            found = true;
+            break;
+        }
+    }
+    cJSON_Delete(root);
+    return found;
+}
+
 static void ha_disco_grid(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
 {
+    /* No storage: retract, so entities announced by an earlier firmware go.
+     * Those retractions are not entities of this gateway and are not
+     * counted. */
+    bool absent = !clear && !storage_present();
+    int keep_s = n_sensors, keep_c = n_controls;
+    clear = clear || absent;
     publish_hold_entity(cfg, dev_id, "switch", "grid_hold",
         "Aus dem Netz laden",
         "\"value_template\": \"{{ 'ON' if value_json.active else 'OFF' }}\", "
@@ -1163,6 +1195,10 @@ static void ha_disco_grid(const mqtt_cfg_t *cfg, const char *dev_id, bool clear)
         "\"value_template\": \"{{ value_json.storageRemainingS }}\", "
         "\"unit_of_measurement\": \"s\", \"device_class\": \"duration\", "
         "\"icon\": \"mdi:timer-sand\"", clear);
+    if (absent) {
+        n_sensors = keep_s;
+        n_controls = keep_c;
+    }
 }
 
 void ha_disco_counts(int *sensors, int *controls)

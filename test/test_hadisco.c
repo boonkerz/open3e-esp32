@@ -84,7 +84,16 @@ void mqtt_pub_topic(char *out, size_t out_sz, uint16_t ecu, uint16_t did,
                                                      : (did_name ? did_name : ""));
 }
 
-char *app_config_read_file(const char *path) { (void)path; return g_points ? strdup(g_points) : NULL; }
+/* The scan result, NULL until a test sets one: no system.json. */
+static const char *g_system;
+char *app_config_read_file(const char *path)
+{
+    const char *tail = strrchr(path, '/');
+    if (tail && strcmp(tail, "/system.json") == 0) {
+        return g_system ? strdup(g_system) : NULL;
+    }
+    return g_points ? strdup(g_points) : NULL;
+}
 
 /* The record of what was announced: absent until a test stores one, the
  * state of a gateway updated from a firmware without it. */
@@ -432,9 +441,23 @@ int main(int argc, char **argv)
        m != NULL && m->payload[0] == '\0',
        m ? (m->payload[0] ? m->payload : "(empty)") : "(never published)");
 
-    /* --- the grid hold announces itself, and its templates must be usable --- */
+    /* --- without a battery storage, no grid entities (#27) --- */
     snprintf(points, sizeof(points), POINTS_533, "flat");
     reset(points, "open3e-vent/cmnd", "flat");
+    g_system = "{\"devices\": [{\"addr\": 1664, \"prop\": \"HPMUMASTER\"}]}";
+    ha_disco_publish_all();
+    m = find("homeassistant/switch/open3e_112233/grid_hold/config");
+    ok("without a storage, grid charging is retracted",
+       m != NULL && m->payload[0] == '\0', m ? m->payload : "(never published)");
+    m = find("homeassistant/select/open3e_112233/storage_mode/config");
+    ok("and so is the storage mode",
+       m != NULL && m->payload[0] == '\0', m ? m->payload : "(never published)");
+
+    /* --- with a Vitocharge in the scan, the grid hold announces itself,
+     *     and its templates must be usable --- */
+    reset(points, "open3e-vent/cmnd", "flat");
+    g_system = "{\"devices\": [{\"addr\": 1664, \"prop\": \"HPMUMASTER\"},"
+               " {\"addr\": 1736, \"prop\": \"EMCUMASTER\"}]}";
     ha_disco_publish_all();
 
     struct { const char *topic; const char *what; } want[] = {

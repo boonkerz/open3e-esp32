@@ -2576,7 +2576,7 @@ function initUpdate() {
   /* The device downloads; the page watches. The device restarts on its own
      at the end, so a status request that fails after "installing" is the
      expected ending and not an error. */
-  const watchOnline = async () => {
+  const watchOnline = async (target) => {
     let seenInstall = false, misses = 0;
     for (;;) {
       await new Promise((r) => setTimeout(r, 1500));
@@ -2590,6 +2590,14 @@ function initUpdate() {
       }
       if (u.state === "failed") return failed(u.error);
       if (u.state === "done") return finished(u.kept, u.keepFailed);
+      /* Idle again: the device restarted between two looks, faster than the
+         page noticed it was gone (FreestyleMoth, #33). Which version runs
+         now tells whether that was the end of the update or a crash. */
+      if (u.state === "idle") {
+        if (u.current === target) return finished(0, 0);
+        return failed(`Das Gerät ist neu gestartet, ohne das Update einzuspielen `
+                      + `(läuft: ${u.current}). Ob es abgestürzt ist, zeigt der Reiter Status.`);
+      }
       if (u.state === "installing") {
         seenInstall = true;
         bar.style.width = "100%";
@@ -2644,7 +2652,7 @@ function initUpdate() {
     if (src.kind === "file") return sendFile(src.file);
     try {
       await api(`/api/update/online?channel=${src.channel}`, { method: "POST" });
-      watchOnline();
+      watchOnline(src.version);
     } catch (e) {
       failed(e.message);
     }
