@@ -51,6 +51,7 @@
 static const char *TAG = "http";
 static httpd_handle_t server;
 static bool tls_server;
+static bool transport_watch_started;
 
 /* Restart after the handler has returned.
  *
@@ -3250,6 +3251,30 @@ static esp_err_t guarded(httpd_req_t *r)
 _Static_assert(CONFIG_LWIP_MAX_SOCKETS >= HTTPD_CLIENT_SOCKETS + 3,
                "LWIP_MAX_SOCKETS must leave room for the HTTP server's own three");
 
+/* The server is started once at boot, but setup mode can begin later: when the
+ * stored WLAN stays unreachable for a minute, net_prov raises the setup AP
+ * alongside the station. Restart the server when that happens so the setup AP
+ * speaks HTTP -- a captive portal cannot answer a certificate warning. */
+static void transport_watch(void *arg)
+{
+    (void)arg;
+    bool setup = net_prov_is_setup_mode();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        bool now = net_prov_is_setup_mode();
+        if (now == setup) {
+            continue;
+        }
+        setup = now;
+        ESP_LOGI(TAG, "setup mode %s - restarting the web server as %s",
+                 now ? "began" : "ended", now ? "HTTP" : "the configured transport");
+        httpd_api_stop();
+        if (!httpd_api_start()) {
+            ESP_LOGE(TAG, "web server could not be restarted after setup mode");
+        }
+    }
+}
+
 bool httpd_api_start(void)
 {
     /* The login must be in RAM before the first request can arrive. */
@@ -3347,6 +3372,13 @@ bool httpd_api_start(void)
     ESP_LOGI(TAG, "HTTP server listening on port %u (%s), %u routes",
              (unsigned)(tls_server ? 443 : 80), tls_server ? "https" : "http",
              (unsigned)N_ROUTES);
+    if (!transport_watch_started) {
+        transport_watch_started = true;
+        if (xTaskCreate(transport_watch, "web-transport", 10240, NULL, 3, NULL) != pdPASS) {
+            transport_watch_started = false;
+            ESP_LOGW(TAG, "could not start the setup-mode transport watcher");
+        }
+    }
     return true;
 }
 
