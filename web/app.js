@@ -2848,7 +2848,12 @@ function derivePlant() {
     serialOutdoor: plantVal("outdoor", 377) || "",
     outdoor: !!roles.outdoor,
     drawable: !!roles.outdoor || boiler,
-    fans: (has("outdoor", 1775) ? 1 : 0) + (has("outdoor", 1776) && fan2 !== 255 && fan2 !== undefined ? 1 : 0),
+    /* The actuator list names the fans the controller drives. Without it,
+       1776 answering 255 means no second fan -- but a Vitocal 200-A ie
+       with one fan answers 0 there (discussion #36). */
+    fans: actors.includes(1775)
+      ? [1775, 1776].filter((d) => actors.includes(d)).length
+      : (has("outdoor", 1775) ? 1 : 0) + (has("outdoor", 1776) && fan2 !== 255 && fan2 !== undefined ? 1 : 0),
     eev: [388, 390].filter((d) => has("outdoor", d)).length,
     fourWay: has("outdoor", 1773),
     compressorRps: has("outdoor", 2569),

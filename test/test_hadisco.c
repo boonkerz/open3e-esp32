@@ -294,6 +294,19 @@ int main(int argc, char **argv)
            cJSON_IsString(st) ? st->valuestring : "(none)");
         cJSON_Delete(j);
     }
+    /* The entity id is fixed from the base topic and the name, so renaming
+     * the device or giving it an area in Home Assistant no longer changes
+     * the id of datapoints added later (#27). */
+    m = find("homeassistant/sensor/open3e_112233/680_327_Error/config");
+    if (m) {
+        cJSON *j = cJSON_Parse(m->payload);
+        const cJSON *e = j ? cJSON_GetObjectItem(j, "default_entity_id") : NULL;
+        ok("a datapoint carries default_entity_id from base topic and name",
+           cJSON_IsString(e)
+             && strcmp(e->valuestring, "sensor.open3e_vent_outdoorairtemperaturesensor_error") == 0,
+           cJSON_IsString(e) ? e->valuestring : m->payload);
+        cJSON_Delete(j);
+    }
     m = find("homeassistant/sensor/open3e_112233/680_327_Actual/config");
     if (m) {
         cJSON *j = cJSON_Parse(m->payload);
@@ -707,6 +720,26 @@ int main(int argc, char **argv)
     ok("an input has no switch entity",
        m == NULL || m->payload[0] == '\0', m ? m->payload : "(never published)");
 
+    /* --- umlauts and sharp s in a name become plain letters in the id,
+     * the way Home Assistant's own slugify writes them --- */
+    g_ow_n = 1;
+    g_ow[0] = (onewire_probe_t){ .rom = 0x5A0000123456AB28ull, .temp_c = 48.5f, .valid = true };
+    reset(points, "open3e-vent/cmnd", "flat");
+    set_probe_pin();
+    snprintf(g_sys.contact[1].name, sizeof(g_sys.contact[1].name), "Fu\xc3\x9f" "boden R\xc3\xbc" "cklauf");
+    ha_disco_publish_all();
+    m = find("homeassistant/sensor/open3e_112233/ow_5a0000123456ab28/config");
+    if (m && m->payload[0]) {
+        cJSON *j = cJSON_Parse(m->payload);
+        const cJSON *e = j ? cJSON_GetObjectItem(j, "default_entity_id") : NULL;
+        ok("umlauts are transliterated in the entity id",
+           cJSON_IsString(e) && strcmp(e->valuestring, "sensor.open3e_vent_fussboden_rucklauf") == 0,
+           cJSON_IsString(e) ? e->valuestring : m->payload);
+        cJSON_Delete(j);
+    } else {
+        ok("umlaut probe announced", 0, NULL);
+    }
+
     /* --- DS18B20 probes on pin 2 in 1-Wire mode --- */
     g_ow_n = 1;
     g_ow[0] = (onewire_probe_t){ .rom = 0x5A0000123456AB28ull, .temp_c = 48.5f, .valid = true };
@@ -722,6 +755,10 @@ int main(int argc, char **argv)
            cJSON_IsString(st)
              && strcmp(st->valuestring, "open3e-vent/temperature/speicher_oben") == 0,
            cJSON_IsString(st) ? st->valuestring : m->payload);
+        const cJSON *e = cJSON_GetObjectItem(j, "default_entity_id");
+        ok("a probe's entity id follows its name",
+           cJSON_IsString(e) && strcmp(e->valuestring, "sensor.open3e_vent_speicher_oben") == 0,
+           cJSON_IsString(e) ? e->valuestring : m->payload);
         const cJSON *dc = cJSON_GetObjectItem(j, "device_class");
         ok("it is a temperature",
            cJSON_IsString(dc) && strcmp(dc->valuestring, "temperature") == 0, m->payload);

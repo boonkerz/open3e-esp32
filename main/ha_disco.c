@@ -265,6 +265,72 @@ static void add_device(o3e_buf_t *b, const mqtt_cfg_t *cfg, const char *dev_id,
     o3e_buf_adds(b, "}");
 }
 
+/* Append text to an entity id the way Home Assistant's slugify does: lower
+ * case, every run of other characters one underscore, German umlauts and
+ * sharp s transliterated (as unidecode would). `sep` carries a pending
+ * underscore across calls so base and name join with exactly one. */
+static size_t slug_append(char *out, size_t n, size_t o, const char *in, bool *sep)
+{
+    for (const unsigned char *c = (const unsigned char *)in; *c && o + 3 < n; c++) {
+        const char *t = NULL;
+        char one[2] = { 0, 0 };
+        if (c[0] == 0xC3 && c[1]) {
+            switch (c[1]) {
+            case 0xA4: case 0x84: t = "a"; break;
+            case 0xB6: case 0x96: t = "o"; break;
+            case 0xBC: case 0x9C: t = "u"; break;
+            case 0x9F: t = "ss"; break;
+            default: break;
+            }
+            if (t) {
+                c++;
+            }
+        }
+        if (!t) {
+            unsigned char ch = *c;
+            if (ch >= 'A' && ch <= 'Z') {
+                ch = (unsigned char)(ch - 'A' + 'a');
+            }
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+                one[0] = (char)ch;
+                t = one;
+            }
+        }
+        if (!t) {
+            *sep = true;
+            continue;
+        }
+        if (*sep && o > 0 && out[o - 1] != '.') {
+            out[o++] = '_';
+        }
+        *sep = false;
+        for (; *t && o + 1 < n; t++) {
+            out[o++] = *t;
+        }
+    }
+    out[o] = 0;
+    return o;
+}
+
+/* "<domain>.<base topic>_<name>" as default_entity_id. Without it Home
+ * Assistant builds the id from the device and area names at the time an
+ * entity first appears, so renaming the device or giving it an area made
+ * every datapoint added later come out under a different prefix from the
+ * ones before (textlastig, #27). Only consulted on creation: entities that
+ * already exist keep their id. */
+static void add_entity_id(o3e_buf_t *b, const mqtt_cfg_t *cfg,
+                          const char *domain, const char *name)
+{
+    char eid[CFG_TOPIC_MAX + 200];
+    size_t o = (size_t)snprintf(eid, sizeof(eid), "%s.", domain);
+    bool sep = false;
+    o = slug_append(eid, sizeof(eid), o, cfg->base_topic[0] ? cfg->base_topic : "open3e", &sep);
+    sep = true;
+    slug_append(eid, sizeof(eid), o, name, &sep);
+    o3e_buf_adds(b, ", \"default_entity_id\": ");
+    o3e_buf_add_json_str(b, eid);
+}
+
 /* One config topic per published scalar. In JSON mode a value_template picks
  * the field out of the payload; in flat mode the field already has its own
  * topic and no template is needed. */
@@ -439,6 +505,7 @@ static void publish_entity(const mqtt_cfg_t *cfg, const char *dev_id,
     char uid[160];
     snprintf(uid, sizeof(uid), "%s_%s", dev_id, object_id);
     o3e_buf_add_json_str(&b, uid);
+    add_entity_id(&b, cfg, "sensor", name);
 
     if (value_template) {
         o3e_buf_adds(&b, ", \"value_template\": ");
@@ -602,6 +669,7 @@ static void publish_control(const mqtt_cfg_t *cfg, const char *dev_id,
     snprintf(uid, sizeof(uid), "%s_%s_set", dev_id, object_id);
     o3e_buf_adds(&b, ", \"unique_id\": ");
     o3e_buf_add_json_str(&b, uid);
+    add_entity_id(&b, cfg, component, name);
 
     if (labels) {
         /* The options are the labels themselves, in the order they were given.
@@ -836,25 +904,6 @@ static void publish_derived(const mqtt_cfg_t *cfg, const char *dev_id,
     }
     char state[CFG_TOPIC_MAX + 8];
     snprintf(state, sizeof(state), "%s/%s", cfg->base_topic, d->topic);
-    char eid[CFG_TOPIC_MAX + 16];
-    size_t o = (size_t)snprintf(eid, sizeof(eid), "sensor.");
-    bool sep = false;
-    for (const char *c = cfg->base_topic; *c && o + 2 < sizeof(eid); c++) {
-        char ch = *c;
-        if (ch >= 'A' && ch <= 'Z') {
-            ch = (char)(ch - 'A' + 'a');
-        }
-        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
-            if (sep && o > 7) {
-                eid[o++] = '_';
-            }
-            eid[o++] = ch;
-            sep = false;
-        } else {
-            sep = true;
-        }
-    }
-    snprintf(eid + o, sizeof(eid) - o, "_%s", d->key);
     char uid[64];
     snprintf(uid, sizeof(uid), "%s_%s", dev_id, d->key);
     char lwt[CFG_TOPIC_MAX + 8];
@@ -868,8 +917,7 @@ static void publish_derived(const mqtt_cfg_t *cfg, const char *dev_id,
     o3e_buf_add_json_str(&b, state);
     o3e_buf_adds(&b, ", \"unique_id\": ");
     o3e_buf_add_json_str(&b, uid);
-    o3e_buf_adds(&b, ", \"default_entity_id\": ");
-    o3e_buf_add_json_str(&b, eid);
+    add_entity_id(&b, cfg, "sensor", d->key);
     o3e_buf_adds(&b, ", \"value_template\": \"{{ value | float(None) }}\""
                      ", \"state_class\": \"measurement\""
                      ", \"suggested_display_precision\": 1");
@@ -1081,6 +1129,7 @@ static void publish_extra_entity(const mqtt_cfg_t *cfg, const char *dev_id,
     char uid[160];
     snprintf(uid, sizeof(uid), "%s_%s", dev_id, object);
     o3e_buf_add_json_str(&b, uid);
+    add_entity_id(&b, cfg, component, name);
     if (!is_sensor) {
         o3e_buf_adds(&b, ", \"command_topic\": ");
         o3e_buf_add_json_str(&b, cmd);
@@ -1275,6 +1324,7 @@ static void plant_image_config(const mqtt_cfg_t *cfg, const char *dev_id,
     char uid[64];
     snprintf(uid, sizeof(uid), "%s_%s", dev_id, object);
     o3e_buf_add_json_str(&b, uid);
+    add_entity_id(&b, cfg, "image", name);
     o3e_buf_adds(&b, ", \"device\": {\"identifiers\": [");
     o3e_buf_add_json_str(&b, dev_id);
     o3e_buf_adds(&b, "]}}");
@@ -1440,6 +1490,7 @@ void ha_disco_plant_image(bool clear)
     char uid[48];
     snprintf(uid, sizeof(uid), "%s_plant", dev_id);
     o3e_buf_add_json_str(&b, uid);
+    add_entity_id(&b, &cfg, "image", "Anlagenschema");
     o3e_buf_adds(&b, ", \"device\": {\"identifiers\": [");
     o3e_buf_add_json_str(&b, dev_id);
     o3e_buf_adds(&b, "]}}");
