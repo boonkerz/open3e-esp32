@@ -12,7 +12,8 @@
 <!-- Setup mode replaces the whole interface: with no network there is nothing
      to show, and a stripped page is what the captive portal pops up. -->
 <div id="setup" hidden>
-  <header><h1>open3e Gateway &mdash; Einrichtung</h1></header>
+  <header><h1>open3e Gateway &mdash; Einrichtung</h1><span class="sp"></span>
+    <select class="lang-sel" aria-label="Sprache / Language" translate="no"><option value="de">DE</option><option value="en">EN</option></select></header>
   <main>
     <div class="card">
       <h2>WLAN verbinden</h2>
@@ -59,6 +60,7 @@
   <span class="sp"></span>
   <span id="hdr-can" class="pill">CAN</span>
   <span id="hdr-mqtt" class="pill">MQTT</span>
+  <select class="lang-sel" aria-label="Sprache / Language" translate="no"><option value="de">DE</option><option value="en">EN</option></select>
 </header>
 
 <main>
@@ -722,7 +724,7 @@
       unter <i>Aus dem Netz laden</i> eingetragen sein — sonst weiß das Gateway nicht,
       an welches Gerät der Befehl geht.
     </div>
-    <pre class="mono" id="evcc-yaml" style="max-height:420px;overflow:auto;white-space:pre;
+    <pre class="mono" translate="no" id="evcc-yaml" style="max-height:420px;overflow:auto;white-space:pre;
       background:var(--bg2,#00000010);padding:12px;border-radius:6px;font-size:12px">–</pre>
     <div class="row">
       <button class="btn" id="evcc-copy" style="flex:0 0 auto">In die Ablage kopieren</button>
@@ -746,7 +748,7 @@
       Integration (etwa ioBroker.e3oncan) über
       <span class="mono">/api/rawwrite</span> schreiben soll.
     </div>
-    <label class="small"><input type="checkbox" id="sys-rawwrite"> Rohes Schreiben freigeben (<span class="mono">/api/rawwrite</span>)</label>
+    <label class="small"><input type="checkbox" id="sys-rawwrite"> <span style="display:inline;margin:0">Rohes Schreiben freigeben (<span class="mono">/api/rawwrite</span>)</span></label>
     <label><span>Rohe CAN-IDs an MQTT weiterreichen</span>
       <input type="text" id="sys-rawids" placeholder="leer = aus, z. B. 0x451,0x250"></label>
     <p class="small muted" style="margin:-4px 0 12px">Passiv. Jeder Frame dieser
@@ -1050,7 +1052,7 @@
       JSON-Struktur haben, die das Lesen liefert — erst lesen, dann anpassen.</p>
     <label><span>Wert (JSON)</span><input type="text" id="dbg-value" class="mono" placeholder='{"Setpoint": 52.0}'></label>
     <label class="small" style="margin:0 0 10px"><input type="checkbox" id="dbg-force">
-      auch schreiben, wenn die Datenbank den Punkt als <b>nur lesbar</b> führt</label>
+      <span style="display:inline;margin:0">auch schreiben, wenn die Datenbank den Punkt als <b>nur lesbar</b> führt</span></label>
     <p class="small muted" style="margin:0 0 12px">Das <span class="mono">acc</span>-Feld
       ist open3es Kenntnisstand, keine Eigenschaft des Geräts — für manche Datenpunkte
       hat es schlicht niemand versucht. Das Gerät setzt seinen eigenen Zugriffsschutz
@@ -1190,6 +1192,8 @@
 </main>
 </div>
 
+<script src="/i18n-en.js"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

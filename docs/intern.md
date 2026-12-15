@@ -25,3 +25,25 @@ bezahlbar.
 **Speicheraufteilung:** Die kleinen, heißen Tabellen (Datenpunkt-Index, Namen,
 Enum-Tabellen, zusammen ~145 KiB) liegen im PSRAM. Die ~1,4 MB
 Codec-Beschreibungen bleiben im Flash und werden einzeln gelesen.
+
+**Sprache der Oberfläche:** Die Oberfläche ist auf Deutsch geschrieben und
+bleibt es im Quelltext. `web/i18n-en.js` ist ein Wörterbuch Deutsch → Englisch,
+`web/i18n.js` setzt es im Browser ein:
+
+- Feste Texte (aus `index.html` oder von `app.js` als ganzer String gesetzt)
+  werden dort übersetzt, wo sie landen: Jedes Element, das nur Text und
+  Inline-Markup enthält (Überschrift, Absatz mit `<b>`, Knopf, Option), wird
+  über sein `innerHTML` nachgeschlagen. Ein MutationObserver macht das auch für
+  alles, was `app.js` später einfügt. Für solche Texte braucht `app.js` nichts.
+- Texte mit eingesetzten Werten laufen über `T("… {1} …", wert)` bzw.
+  `Tn(n, "{1} Gerät", "{1} Geräte")`. Englisch darf die Platzhalter umstellen.
+- Was kein Eintrag hat, bleibt deutsch. `make lint` ruft `tools/i18n_check.py`
+  auf und schlägt fehl, wenn ein Text der Seite oder ein `T()`-Schlüssel keinen
+  Eintrag hat. Einzelne Wörter ohne Umlaut in `app.js` erkennt die Prüfung nicht
+  sicher als deutsch; zum Gegenprüfen `localStorage.setItem("i18n-debug", "1")`
+  setzen, Sprache EN wählen und `window.i18nMissing` ansehen.
+- Ein Text, den ein Formularfeld zerteilt (`<label><input> Text <b>fett</b>
+  Text</label>`), braucht ein umschließendes `<span>`, sonst kommt er in
+  Bruchstücken an.
+- Generierte Konfiguration (evcc-YAML) bleibt deutsch: im Quelltext zwischen
+  `/* i18n-off */` und `/* i18n-on */`, im HTML mit `translate="no"`.

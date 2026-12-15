@@ -70,7 +70,8 @@ Firmware:
 | *Datenbank aktualisieren* | ganze Partition (`build/storage.bin`) | 4 MB, Neustart |
 
 Der Datei-Weg ist der Alltagsfall, solange sich die Oberfläche noch täglich
-ändert: `app.js.gz` hochladen, Seite mit Strg+F5 neu laden, fertig. Er nimmt
+ändert: `app.js.gz` hochladen (bei geänderten Texten auch `i18n-en.js.gz`),
+Seite mit Strg+F5 neu laden, fertig. Er nimmt
 Dateien bis 256 KiB; die Datenbank (1,7 MB) geht nur als Partitionsabbild.
 Der Versuch, sie als Datei hochzuladen, hat ein Gerät ohne Absturzbericht zum
 Stillstand gebracht: littlefs schreibt in 128-Byte-Schritten mit einer

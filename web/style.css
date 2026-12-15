@@ -231,3 +231,6 @@ pre.mono { background: var(--bg); border: 1px solid var(--line); border-radius: 
 .steps > li.done > b::after { content: "  ✓"; color: var(--accent); }
 .steps .hint { margin-top: 6px; }
 .warnbox { border-left: 3px solid var(--warn); background: var(--bg); padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; font-size: 13px; }
+
+/* Language switch in the header: as small as the status pills next to it. */
+header select.lang-sel { width: auto; padding: 1px 6px; font-size: 12px; border-radius: 20px; }

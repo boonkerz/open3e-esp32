@@ -25,6 +25,7 @@ const el = (tag, props = {}, ...kids) => {
    firmware runs on trial for a minute, and a reset inside that minute makes
    the bootloader go back to the old one. */
 function waitForRestart(msgEl, done, trial = false) {
+  done = T(done);
   const t0 = Date.now();
   const say = (text) => { if (msgEl) msgEl.textContent = text; };
   const tick = async () => {
@@ -39,21 +40,21 @@ function waitForRestart(msgEl, done, trial = false) {
       } catch { /* still restarting */ }
     }
     if (st && !(trial && st.pendingVerify)) {
-      say(`${done} Das Gerät läuft wieder, die Seite lädt neu.`);
+      say(T("{1} Das Gerät läuft wieder, die Seite lädt neu.", done));
       setTimeout(() => location.reload(), 1500);
       return;
     }
     if (st) {
-      say(`${done} Die neue Firmware läuft auf Probe und bestätigt sich nach einer `
-        + `Minute selbst (${s} s). Bis dahin nicht ausschalten oder neu starten, `
-        + "sonst kehrt das Gerät zur alten Version zurück.");
+      say(T("{1} Die neue Firmware läuft auf Probe und bestätigt sich nach einer "
+        + "Minute selbst ({2} s). Bis dahin nicht ausschalten oder neu starten, "
+        + "sonst kehrt das Gerät zur alten Version zurück.", done, s));
     } else if (s < 180) {
-      say(`${done} Das Gerät startet neu (${s} s). Das kann bis zu zwei Minuten `
-        + "dauern, bitte nicht ausschalten.");
+      say(T("{1} Das Gerät startet neu ({2} s). Das kann bis zu zwei Minuten "
+        + "dauern, bitte nicht ausschalten.", done, s));
     } else {
-      say(`${done} Das Gerät antwortet seit ${Math.round(s / 60)} Minuten nicht. `
+      say(T("{1} Das Gerät antwortet seit {2} Minuten nicht. "
         + "Die Seite versucht es weiter; hat sich die Adresse geändert, hilft "
-        + "http://open3e.local.");
+        + "http://open3e.local.", done, Math.round(s / 60)));
     }
     setTimeout(tick, 3000);
   };
@@ -74,8 +75,8 @@ function renderGuard(g) {
   if (g.active) {
     const min = Math.ceil(g.remainingS / 60);
     out.style.color = "var(--err)";
-    out.append(`Abfragen angehalten: Dienst ${hex(g.lastSid, 2)} auf ${hex(g.lastId, 3)}, ` +
-               `weiter in ${min} min `);
+    out.append(T("Abfragen angehalten: Dienst {1} auf {2}, weiter in {3} min",
+                 hex(g.lastSid, 2), hex(g.lastId, 3), min) + " ");
     const b = el("button", { className: "btn sec small", textContent: "Jetzt fortsetzen" });
     b.onclick = async () => {
       try {
@@ -88,8 +89,8 @@ function renderGuard(g) {
   }
   if (!g.enabled) { out.textContent = "wird nicht beachtet"; return; }
   out.textContent = g.holds
-    ? `keine, ${g.holds}-mal angehalten (zuletzt Dienst ${hex(g.lastSid, 2)} auf ${hex(g.lastId, 3)})`
-    : g.foreign ? `keine Programmierung, ${g.foreign} fremde Anfragen` : "keine";
+    ? T("keine, {1}-mal angehalten (zuletzt Dienst {2} auf {3})", g.holds, hex(g.lastSid, 2), hex(g.lastId, 3))
+    : g.foreign ? T("keine Programmierung, {1} fremde Anfragen", g.foreign) : "keine";
 }
 
 async function api(path, opts = {}) {
@@ -134,7 +135,7 @@ async function setupScan() {
        looking for a router problem that is not there. */
     if (!Array.isArray(nets)) {
       sel.append(el("option", { value: "", textContent: "Suche fehlgeschlagen" }));
-      toast(`WLAN-Suche fehlgeschlagen: ${nets.error || "unbekannter Fehler"}`, "err");
+      toast(T("WLAN-Suche fehlgeschlagen: {1}", nets.error || T("unbekannter Fehler")), "err");
       return;
     }
     if (!nets.length) {
@@ -180,10 +181,9 @@ function initSetup() {
         }),
       });
       document.querySelector("#setup main").innerHTML =
-        `<div class="card"><h2>Gespeichert</h2><p>Das Gerät startet neu und verbindet
-         sich mit <b>${ssid}</b>. Danach ist es unter
-         <span class="mono">${$("setup-hostname").value || "open3e"}.local</span>
-         erreichbar.</p><p class="hint">Verbinde dich wieder mit deinem normalen WLAN.
+        `<div class="card"><h2>Gespeichert</h2><p>${T("Das Gerät startet neu und verbindet "
+         + "sich mit {1}. Danach ist es unter {2} erreichbar.", `<b>${ssid}</b>`,
+         `<span class="mono">${$("setup-hostname").value || "open3e"}.local</span>`)}</p><p class="hint">Verbinde dich wieder mit deinem normalen WLAN.
          Klappt die Verbindung nicht, erscheint dieser Einrichtungs-Hotspot nach
          etwa einer Minute erneut.</p></div>`;
     } catch (err) {
@@ -209,10 +209,10 @@ function renderStatus(s) {
     const w = s.wireguard;
     const labels = { disabled: "aus", waiting: "wartet", connecting: "verbinde…",
                      up: "verbunden", error: "Fehler" };
-    let txt = labels[w.state] || w.state;
+    let txt = labels[w.state] ? T(labels[w.state]) : w.state;
     if (w.state === "up") {
       const age = w.handshakeAgeS || 0;
-      txt += `, Handshake ${age < 60 ? `vor ${age} s` : `vor ${fmtDuration(age)}`}`;
+      txt += ", " + T("Handshake vor {1}", age < 60 ? `${age} s` : fmtDuration(age));
       if (w.endpointIp) txt += ` (${w.endpointIp})`;
     } else if (w.error) {
       txt += `: ${w.error}`;
@@ -245,9 +245,9 @@ function renderStatus(s) {
     if (el) {
       el.textContent = !s.knx.enabled
         ? "aus"
-        : (s.knx.connected ? `verbunden als ${s.knx.address}` : "nicht verbunden") +
-          `, ${s.knx.sent} gesendet` +
-          (s.knx.failures ? `, ${s.knx.failures} Fehler` : "") +
+        : (s.knx.connected ? T("verbunden als {1}", s.knx.address) : T("nicht verbunden")) +
+          ", " + T("{1} gesendet", s.knx.sent) +
+          (s.knx.failures ? ", " + T("{1} Fehler", s.knx.failures) : "") +
           (s.knx.error ? ` \u2014 ${s.knx.error}` : "");
       el.style.color = s.knx.enabled && s.knx.error ? "var(--err)" : "";
     }
@@ -258,8 +258,8 @@ function renderStatus(s) {
     if (el) {
       el.textContent = !s.raw.enabled
         ? "aus"
-        : `${s.raw.nIds} ID(s), ${s.raw.frames} Frames, ${s.raw.published} gesendet` +
-          (s.raw.dropped ? `, ${s.raw.dropped} verworfen` : "");
+        : T("{1} ID(s), {2} Frames, {3} gesendet", s.raw.nIds, s.raw.frames, s.raw.published) +
+          (s.raw.dropped ? ", " + T("{1} verworfen", s.raw.dropped) : "");
       el.style.color = s.raw.dropped ? "var(--err)" : "";
     }
   }
@@ -275,10 +275,10 @@ function renderStatus(s) {
             ? c.probes.map((p) => `${p.tempC == null ? "–" : fmtDe(p.tempC, 1) + " °C"} (${p.rom})`).join(" · ")
             : "kein Fühler gefunden – Verdrahtung und Pull-up prüfen")
       : out
-        ? `${c.active ? "eingeschaltet" : "ausgeschaltet"} seit ${fmtDuration(c.sinceS)}` +
-          ` · ${c.edges} Schaltung${c.edges === 1 ? "" : "en"}`
-        : `${c.active ? "geschlossen" : "offen"} seit ${fmtDuration(c.sinceS)}` +
-          ` · ${c.edges} Auslösung${c.edges === 1 ? "" : "en"}`;
+        ? T(c.active ? "eingeschaltet seit {1}" : "ausgeschaltet seit {1}", fmtDuration(c.sinceS)) +
+          " · " + Tn(c.edges, "{1} Schaltung", "{1} Schaltungen")
+        : T(c.active ? "geschlossen seit {1}" : "offen seit {1}", fmtDuration(c.sinceS)) +
+          " · " + Tn(c.edges, "{1} Auslösung", "{1} Auslösungen");
     /* The button switches the output as it is now, so its label follows the
        reported state rather than the unsaved form. */
     const btn = $(`ct${i}-toggle`);
@@ -306,7 +306,7 @@ function renderStatus(s) {
        older firmware showed as "Bit" errors in segment 0 (#262). */
     const real = Math.max(0, c.busErrors - c.arbLost - (c.uncaptured || 0));
     $("s-buserr").textContent = kinds.length
-      ? `${real} (${kinds.map(([n, k]) => `${n} ${k}`).join(", ")})` : `${real}`;
+      ? `${real} (${kinds.map(([n, k]) => `${n} ${T(k)}`).join(", ")})` : `${real}`;
     $("s-arblost").textContent = c.arbLost;
     $("s-txretry").textContent = c.txRetries;
     $("s-errdir").textContent = c.rxErrors != null ? `${c.rxErrors} / ${c.txErrors}` : "–";
@@ -322,7 +322,7 @@ function renderStatus(s) {
     };
     const segs = Object.entries(c.errSegments || {})
       .sort((a, b) => b[1] - a[1])
-      .map(([k, n]) => `${segNames[k] || (k.startsWith("seg") ? `Code ${k.slice(3)}` : k)} ${n}`);
+      .map(([k, n]) => `${segNames[k] ? T(segNames[k]) : (k.startsWith("seg") ? `Code ${k.slice(3)}` : k)} ${n}`);
     $("s-errseg").textContent = segs.length ? segs.join(", ") : "–";
   } else {
     $("s-buserr").textContent = c.busErrors;
@@ -344,8 +344,8 @@ function renderStatus(s) {
   /* What the controller samples with. Older firmware has no timing object. */
   const tm = s.can.timing;
   const tmTxt = !tm ? "–" : !tm.known ? "unbekannt"
-    : `${tm.quanta} Quanten, Abtastung ${(tm.samplePoint / 10).toFixed(1)} %, SJW ${tm.sjw}`
-      + (tm.custom ? "" : " (Standard)");
+    : T("{1} Quanten, Abtastung {2} %, SJW {3}", tm.quanta, (tm.samplePoint / 10).toFixed(1), tm.sjw)
+      + (tm.custom ? "" : " " + T("(Standard)"));
   $("s-timing").textContent = tmTxt;
   const tms = $("can-timing-state");
   if (tms) tms.textContent = tmTxt;
@@ -376,16 +376,16 @@ function renderStatus(s) {
        so a setpoint that looks odd can be checked against what it was
        derived from. */
     const loop = g.active && g.charge
-      ? `Lädt mit Ziel ${g.charge} W: Speicher ${-(g.storagePower || 0)} W, `
-        + `Netz ${g.gridPower || 0} W, Sollwert ${g.watts} W`
-        + (g.readings ? "" : " — Messwerte gerade nicht lesbar, Sollwert bleibt")
-        + `, ${g.adjusts || 0} Anpassungen`
-      : `Aktiv: ${g.watts} W Netzbezug`;
+      ? T("Lädt mit Ziel {1} W: Speicher {2} W, Netz {3} W, Sollwert {4} W",
+          g.charge, -(g.storagePower || 0), g.gridPower || 0, g.watts)
+        + (g.readings ? "" : " — " + T("Messwerte gerade nicht lesbar, Sollwert bleibt"))
+        + ", " + T("{1} Anpassungen", g.adjusts || 0)
+      : T("Aktiv: {1} W Netzbezug", g.watts);
     gs.textContent = g.active
-      ? `${loop}, noch ${fmtDuration(g.remainingS)}`
-        + ` · ${g.writes} Schreibvorgänge` + (g.failures ? `, ${g.failures} Fehler` : "")
-        + (nowrite(g.active, g.writes) ? " — noch kein Schreibvorgang gelungen, ECU-Adresse prüfen" : "")
-      : "Nicht aktiv — die Anlage regelt selbst.";
+      ? loop + ", " + T("noch {1}", fmtDuration(g.remainingS))
+        + " · " + T("{1} Schreibvorgänge", g.writes) + (g.failures ? ", " + T("{1} Fehler", g.failures) : "")
+        + (nowrite(g.active, g.writes) ? " — " + T("noch kein Schreibvorgang gelungen, ECU-Adresse prüfen") : "")
+      : T("Nicht aktiv — die Anlage regelt selbst.");
     gs.style.color = nowrite(g.active, g.writes) ? "var(--err)"
                    : g.active ? "var(--warn)" : "var(--muted)";
   }
@@ -394,17 +394,17 @@ function renderStatus(s) {
     const held = g.storage && g.storage !== "normal";
     const bad = nowrite(held, g.storageWrites);
     ss.textContent = held
-      ? `Aktiv: ${g.storage}, noch ${fmtDuration(g.storageRemainingS)}`
-        + ` · ${g.storageWrites ?? 0} Schreibvorgänge`
-        + (g.storageFailures ? `, ${g.storageFailures} Fehler` : "")
-        + (bad ? " — noch kein Schreibvorgang gelungen, ECU-Adresse prüfen" : "")
-      : "Nicht gehalten — der Manager entscheidet.";
+      ? T("Aktiv: {1}", g.storage) + ", " + T("noch {1}", fmtDuration(g.storageRemainingS))
+        + " · " + T("{1} Schreibvorgänge", g.storageWrites ?? 0)
+        + (g.storageFailures ? ", " + T("{1} Fehler", g.storageFailures) : "")
+        + (bad ? " — " + T("noch kein Schreibvorgang gelungen, ECU-Adresse prüfen") : "")
+      : T("Nicht gehalten — der Manager entscheidet.");
     ss.style.color = bad ? "var(--err)" : held ? "var(--warn)" : "var(--muted)";
   }
   /* Sensors and controls apart: a datapoint that is read-only and one whose
      control never got published look identical from the outside. */
   $("s-ha").textContent = s.mqtt.haSensors + s.mqtt.haControls
-    ? `${s.mqtt.haSensors} Sensoren, ${s.mqtt.haControls} Bedienelemente`
+    ? T("{1} Sensoren, {2} Bedienelemente", s.mqtt.haSensors, s.mqtt.haControls)
     : "nichts veröffentlicht";
   $("s-points").textContent = s.poll.points;
   $("s-pollerr").textContent = s.poll.failures;
@@ -414,10 +414,10 @@ function renderStatus(s) {
   const rr = s.rawRead;
   const rrEl = $("s-rawread");
   if (rr && (rr.reads || rr.writes)) {
-    let txt = `${rr.reads} gelesen`;
-    if (rr.noResponse) txt += `, ${rr.noResponse} ohne Antwort`;
-    if (rr.errors) txt += `, ${rr.errors} Fehler`;
-    if (rr.writes) txt += `, ${rr.writes} geschrieben` + (rr.writeErrors ? ` (${rr.writeErrors} Fehler)` : "");
+    let txt = T("{1} gelesen", rr.reads);
+    if (rr.noResponse) txt += ", " + T("{1} ohne Antwort", rr.noResponse);
+    if (rr.errors) txt += ", " + T("{1} Fehler", rr.errors);
+    if (rr.writes) txt += ", " + T("{1} geschrieben", rr.writes) + (rr.writeErrors ? " (" + T("{1} Fehler", rr.writeErrors) + ")" : "");
     rrEl.textContent = txt;
     rrEl.style.color = (rr.errors || rr.writeErrors) ? "var(--err)" : "";
   } else {
@@ -457,7 +457,7 @@ function renderStatus(s) {
   }
 
   $("ota-rollback").hidden = !s.pendingVerify;
-  $("ota-part").textContent = `Läuft aus Partition ${s.partition}, Version ${s.firmware}.`;
+  $("ota-part").textContent = T("Läuft aus Partition {1}, Version {2}.", s.partition, s.firmware);
 
   pill($("hdr-can"), s.can.state === "running" ? true
        : s.can.state === "bus-off" ? false : null, `CAN ${s.can.state}`);
@@ -479,9 +479,8 @@ async function loadSysinfo() {
      figure shown is the share that is not idle. */
   $("s-cpu").textContent = s.cpuAvailable ? `${(load / 10).toFixed(1)} %` : "misst…";
   $("s-window").textContent = s.cpuAvailable
-    ? `CPU-Anteile gemessen über die letzten ${(s.windowMs / 1000).toFixed(0)} s · `
-      + `${s.tasks} Tasks`
-    : `${s.tasks} Tasks · CPU-Anteile ab der nächsten Messung`;
+    ? T("CPU-Anteile gemessen über die letzten {1} s · {2} Tasks", (s.windowMs / 1000).toFixed(0), s.tasks)
+    : T("{1} Tasks · CPU-Anteile ab der nächsten Messung", s.tasks);
 
   const tbody = document.querySelector("#task-table tbody");
   tbody.innerHTML = "";
@@ -518,24 +517,23 @@ function renderScan(scan) {
   }
   let msg = scan.message || "";
   if (scan.phase === "ecus") {
-    msg = `Suche ECUs… ${scan.probed}/${scan.total}`
+    msg = T("Suche ECUs… {1}/{2}", scan.probed, scan.total)
         + (scan.cobFirst !== undefined
            ? ` (0x${scan.cobFirst.toString(16).toUpperCase()}–`
              + `0x${scan.cobLast.toString(16).toUpperCase()})` : "");
   }
   else if (scan.phase === "dids") {
-    msg = `Lese Datenpunkte… ${scan.probed}/${scan.total} (aktuell DID ${scan.curDid}), `
-        + `${scan.ecus} Gerät(e) gefunden`;
+    msg = T("Lese Datenpunkte… {1}/{2} (aktuell DID {3}), {4} Gerät(e) gefunden",
+            scan.probed, scan.total, scan.curDid, scan.ecus);
   }
   if (scan.ecuLimitHit) {
-    msg += `  ⚠ Mehr als ${scan.ecuLimit} Geräte haben geantwortet; `
-         + "weitere wurden nicht erfasst.";
+    msg += "  ⚠ " + T("Mehr als {1} Geräte haben geantwortet; weitere wurden nicht erfasst.", scan.ecuLimit);
   }
   /* A probe counter that stops moving while the bus is busy means one exchange
      is stuck; saying so beats leaving a number standing still. */
   if (busy && scan.stalledMs > 15000) {
-    msg += `  ⚠ Seit ${(scan.stalledMs / 1000).toFixed(0)} s kein Fortschritt — `
-         + "ein Zugriff hängt. Siehe Monitor-Log oder 'Bus belegt von' oben.";
+    msg += "  ⚠ " + T("Seit {1} s kein Fortschritt — ein Zugriff hängt. Siehe Monitor-Log oder 'Bus belegt von' oben.",
+                      (scan.stalledMs / 1000).toFixed(0));
     $("scan-msg").style.color = "var(--err)";
   } else if (!scan.ecuLimitHit) {
     $("scan-msg").style.color = "";
@@ -571,7 +569,7 @@ async function loadNames() {
      "unbekannt" and blames the database. */
   if (r && typeof r === "object" && r.n) {
     didNames = r.n;
-    didDe = r.de || {};
+    didDe = LANG === "en" ? {} : (r.de || {});
   } else {
     didNames = r || {};
     didDe = {};
@@ -631,7 +629,7 @@ async function loadSystem() {
     for (const d of system.devices || []) {
       sel.append(el("option", {
         value: d.addr,
-        textContent: `${d.name || d.addrHex} – ${d.prop || "unbekannt"}`,
+        textContent: `${d.name || d.addrHex} – ${d.prop || T("unbekannt")}`,
       }));
     }
     if (prev) sel.value = prev;
@@ -753,8 +751,8 @@ function renderPoints() {
   /* The table only ever lists the selected device, which is not obvious when
      several devices each return thousands of datapoints. */
   $("pt-scope").textContent =
-    `Zeigt ausschließlich Datenpunkte von ${dev.name || dev.addrHex}`
-    + `${dev.prop ? ` (${dev.prop})` : ""} – ${dev.dids.length} gefunden.`;
+    T("Zeigt ausschließlich Datenpunkte von {1} – {2} gefunden.",
+      (dev.name || dev.addrHex) + (dev.prop ? ` (${dev.prop})` : ""), dev.dids.length);
 
   let matched = 0, shown = 0;
   for (const entry of dev.dids) {
@@ -868,10 +866,10 @@ function renderPoints() {
          dp.known ? "" : el("span", {
            className: "pill warn small",
            style: "margin-left:6px",
-           textContent: `nicht in DB · ${dp.len} B`,
-           title: `Diese ECU hat auf DID ${dp.did} mit ${dp.len} Byte geantwortet, `
-                + `die open3e-Datenbank kennt den Datenpunkt aber nicht. `
-                + `Wird als Hex-String gelesen und gesendet; Schreiben ist gesperrt.`,
+           textContent: T("nicht in DB") + ` · ${dp.len} B`,
+           title: T("Diese ECU hat auf DID {1} mit {2} Byte geantwortet, "
+                + "die open3e-Datenbank kennt den Datenpunkt aber nicht. "
+                + "Wird als Hex-String gelesen und gesendet; Schreiben ist gesperrt.", dp.did, dp.len),
          })),
       el("td", { className: "num" }, iv, el("span", { className: "muted small",
                                                       textContent: " s" })),
@@ -888,9 +886,9 @@ function renderPoints() {
   const hidden = matched - shown;
   $("pt-more").hidden = hidden <= 0;
   $("pt-count").textContent =
-    `${shown} von ${matched} passenden Datenpunkten angezeigt`
-    + (hidden > 0 ? ` (${hidden} weitere durch Suche oder Filter erreichbar)` : "")
-    + ` · ${activeHere} auf diesem Gerät aktiv, ${selection.size} insgesamt`;
+    T("{1} von {2} passenden Datenpunkten angezeigt", shown, matched)
+    + (hidden > 0 ? " " + T("({1} weitere durch Suche oder Filter erreichbar)", hidden) : "")
+    + " · " + T("{1} auf diesem Gerät aktiv, {2} insgesamt", activeHere, selection.size);
 }
 
 async function saveSelection(btn) {
@@ -900,7 +898,7 @@ async function saveSelection(btn) {
        either screen saves the whole selection -- otherwise saving one would
        silently discard the other. */
     await api("/api/points", { method: "PUT", body: JSON.stringify([...selection.values()]) });
-    toast(`${selection.size} Einträge gespeichert.`, "ok");
+    toast(T("{1} Einträge gespeichert.", selection.size), "ok");
     renderEvcc();
   } catch (e) {
     toast(e.message, "err");
@@ -980,7 +978,7 @@ async function loadMeter() {
   if (hidden) {
     tbody.append(el("tr", {}, el("td", {
       colSpan: 8, className: "small muted",
-      textContent: `${hidden} Frame(s) ausgeblendet, weil sie nie empfangen wurden.`,
+      textContent: T("{1} Frame(s) ausgeblendet, weil sie nie empfangen wurden.", hidden),
     })));
   }
 }
@@ -1005,7 +1003,7 @@ async function traceStatus() {
   if (st.elapsedMs > 5000 && st.captured) {
     const fps = st.captured / (st.elapsedMs / 1000);
     const span = st.capacity / Math.max(fps, 0.1) / 60;
-    $("tr-span").textContent = `${fps.toFixed(0)}/s · Ring reicht ${span.toFixed(0)} Min zurück`;
+    $("tr-span").textContent = T("{1}/s · Ring reicht {2} Min zurück", fps.toFixed(0), span.toFixed(0));
   } else {
     $("tr-span").textContent = "";
   }
@@ -1020,30 +1018,29 @@ async function traceStatus() {
     ts.textContent = "keiner";
     ts.style.color = "";
   } else if (st.learning) {
-    ts.textContent = `lernt noch ${st.learnLeftS} s`;
+    ts.textContent = T("lernt noch {1} s", st.learnLeftS);
     ts.style.color = "";
   } else if (st.triggered && st.event) {
     /* The buffer is frozen around the event now, so say what it was rather
        than just that something happened. */
     const e = st.event;
     const idHex = `0x${e.canId.toString(16).toUpperCase()}`;
-    const at = `nach ${(e.us / 1e6).toFixed(1)} s`;
+    const at = T("nach {1} s", (e.us / 1e6).toFixed(1));
     let what;
     if (e.kind === "newId") {
-      what = `${idHex} ist neu — diese ID kam während der Lernphase nie vor. `
-           + `Daten ${e.data}.`;
-      ts.textContent = `${idHex} neu`;
+      what = T("{1} ist neu — diese ID kam während der Lernphase nie vor. Daten {2}.", idHex, e.data);
+      ts.textContent = T("{1} neu", idHex);
     } else if (e.kind === "byteChange") {
-      what = `${idHex}, Byte ${e.byte}: ${e.was} → ${e.now}. Dieses Byte war die `
-           + `ganze Lernphase über konstant. Daten ${e.data}.`;
+      what = T("{1}, Byte {2}: {3} → {4}. Dieses Byte war die ganze Lernphase über konstant. Daten {5}.",
+               idHex, e.byte, e.was, e.now, e.data);
       ts.textContent = `${idHex} Byte ${e.byte}`;
     } else {
-      const name = didNames[e.did] || "nicht in DB";
-      what = `${idHex} schreibt DID ${e.did} (${name}), Daten ${e.data}.`;
+      const name = didNames[e.did] || T("nicht in DB");
+      what = T("{1} schreibt DID {2} ({3}), Daten {4}.", idHex, e.did, name, e.data);
       ts.textContent = `${idHex} → DID ${e.did}`;
     }
     ts.style.color = "var(--err)";
-    $("tr-summary").textContent = `Ausgelöst ${at}: ${what}`;
+    $("tr-summary").textContent = T("Ausgelöst {1}: {2}", at, what);
   } else {
     ts.textContent = st.running ? "wartet…" : "nicht ausgelöst";
     ts.style.color = "";
@@ -1180,7 +1177,7 @@ function decodeExchanges(frames) {
       if (msg.length === 4) {
         out.push({
           us, ecu: id, tx, svc: "0x77 Quittung", sid, did: null, write: false, raw: false,
-          name: `Zähler ${msg[1] | (msg[2] << 8)}, Kanal 0x${msg[3].toString(16)}`,
+          name: T("Zähler {1}, Kanal 0x{2}", msg[1] | (msg[2] << 8), msg[3].toString(16)),
           data: toHex(msg.slice(1)),
         });
         continue;
@@ -1269,12 +1266,12 @@ function renderTrace() {
   const writes = rows.filter((e) => e.write).length;
   const co = decodeExchanges.collectIds || [];
   $("tr-summary").textContent =
-    `${traceFrames.length} Frames → ${all.length} UDS-Zugriffe`
-    + (changesOnly ? `, davon ${rows.length} mit geändertem Wert` : "")
-    + (onlyWrites ? "" : `, ${writes} Steuerbefehle`)
-    + (co.length ? ` · Broadcast (Collect) auf ${co.map((i) => "0x" + i.toString(16).toUpperCase()).join(", ")}`
-                   + " — dekodiert im Reiter Passive Daten" : "")
-    + (rows.length > 300 ? " · nur die letzten 300 angezeigt" : "");
+    T("{1} Frames → {2} UDS-Zugriffe", traceFrames.length, all.length)
+    + (changesOnly ? ", " + T("davon {1} mit geändertem Wert", rows.length) : "")
+    + (onlyWrites ? "" : ", " + T("{1} Steuerbefehle", writes))
+    + (co.length ? " · " + T("Broadcast (Collect) auf {1} — dekodiert im Reiter Passive Daten",
+                             co.map((i) => "0x" + i.toString(16).toUpperCase()).join(", ")) : "")
+    + (rows.length > 300 ? " · " + T("nur die letzten 300 angezeigt") : "");
 }
 
 async function traceLoad() {
@@ -1499,6 +1496,8 @@ function evccConfig() {
   return { found, missing };
 }
 
+/* i18n-off: the generated evcc.yaml stays German, comments and payload
+   values alike ("nur laden" is what the firmware expects). */
 function evccYaml() {
   const { found, missing } = evccConfig();
   const get = (k) => found.find((f) => f.role.key === k);
@@ -1604,6 +1603,7 @@ function evccYaml() {
   return L.join("\n") + "\n";
 }
 
+/* i18n-on */
 function renderEvcc() {
   const out = $("evcc-yaml");
   if (!out) return;
@@ -1618,15 +1618,14 @@ function renderEvcc() {
     const li = document.createElement("div");
     li.className = "kv";
     li.innerHTML = `<div class="k">${role.label}</div><div class="v ${f ? "" : "muted"}">`
-      + (f ? `DID ${role.did} ✓` : `DID ${role.did} fehlt`) + "</div>";
+      + (f ? `DID ${role.did} ✓` : T("DID {1} fehlt", role.did)) + "</div>";
     st.appendChild(li);
   }
   const hint = $("evcc-missing");
   hint.hidden = missing.length === 0;
   if (missing.length) {
-    hint.innerHTML = "Nicht aktiv: "
-      + missing.map((r) => `<b>${r.label}</b> – DID ${r.did} <span class="mono">${r.name}</span>`).join(", ")
-      + ". Unter <i>Datenpunkte</i> einschalten und speichern, dann erscheint der Block hier von selbst.";
+    hint.innerHTML = T("Nicht aktiv: {1}. Unter <i>Datenpunkte</i> einschalten und speichern, dann erscheint der Block hier von selbst.",
+      missing.map((r) => `<b>${T(r.label)}</b> – DID ${r.did} <span class="mono">${r.name}</span>`).join(", "));
   }
   const ctl = $("evcc-control");
   const hasBoth = found.some((f) => f.role.key === "battery")
@@ -1659,10 +1658,10 @@ function markUnsupported(cardId, present, what) {
   if (!note) {
     note = document.createElement("div");
     note.className = "warnbox cap-note";
-    note.innerHTML = `<b>Diese Firmware kennt ${what} nicht.</b> Die Felder unten
-      sind deshalb gesperrt — eingetragene Werte würden beim Speichern
-      stillschweigend verworfen. Unter <i>Einstellungen → Wartung</i>
-      aktualisieren.`;
+    note.innerHTML = T("<b>Diese Firmware kennt {1} nicht.</b> Die Felder unten "
+      + "sind deshalb gesperrt — eingetragene Werte würden beim Speichern "
+      + "stillschweigend verworfen. Unter <i>Einstellungen → Wartung</i> "
+      + "aktualisieren.", T(what));
     card.insertBefore(note, card.querySelector("h2").nextSibling);
   }
   for (const el of card.querySelectorAll("input,select,button")) el.disabled = true;
@@ -1760,10 +1759,10 @@ async function loadSettings() {
   $("knx-port").value = k.port || 3671;
   $("knx-src").value = k.source || "";
   $("dbg-wstate").textContent =
-    (s.system.writeEnabled
+    T(s.system.writeEnabled
       ? "Schreiben ist freigegeben."
       : "Schreiben ist gesperrt – in den Einstellungen freigeben.") +
-    (s.system.rawWriteEnabled ? " Rohes Schreiben ist ebenfalls freigegeben." : "");
+    (s.system.rawWriteEnabled ? " " + T("Rohes Schreiben ist ebenfalls freigegeben.") : "");
 }
 
 /* Show the fields that belong to the chosen direction. The row keeps its
@@ -1777,8 +1776,7 @@ function contactModeChanged(i) {
   row.querySelectorAll(".ct-ow").forEach((el) => { el.hidden = !ow; });
   /* A temperature probe sends nothing to KNX. */
   row.querySelectorAll(".ct-knx").forEach((el) => { el.hidden = ow; });
-  $(`ct${i}-name`).placeholder = ow ? `Temperatur ${i + 1}`
-    : out ? `Ausgang ${i + 1}` : `Eingang ${i + 1}`;
+  $(`ct${i}-name`).placeholder = T(ow ? "Temperatur {1}" : out ? "Ausgang {1}" : "Eingang {1}", i + 1);
 }
 
 [0, 1].forEach((i) => {
@@ -1794,7 +1792,7 @@ function contactModeChanged(i) {
          away shows the new state instead of waiting a whole poll. */
       setTimeout(poll, 200);
     } catch (e) {
-      toast(`Schalten fehlgeschlagen: ${e.message || e}`, "err");
+      toast(T("Schalten fehlgeschlagen: {1}", e.message || e), "err");
     } finally {
       btn.disabled = false;
     }
@@ -1968,25 +1966,25 @@ function initApp() {
       let verdict, kind;
       if (!d.loopback) {
         kind = "err";
-        verdict = "Der Controller empfängt nicht einmal sein eigenes Frame. "
-                + "Das ist ein Firmware- oder Pin-Problem, nicht die Verkabelung.";
+        verdict = T("Der Controller empfängt nicht einmal sein eigenes Frame. "
+                + "Das ist ein Firmware- oder Pin-Problem, nicht die Verkabelung.");
       } else if (!best || best.frames === 0) {
         kind = "err";
-        verdict = "Controller in Ordnung, aber auf keiner Bitrate kommt auch nur "
+        verdict = T("Controller in Ordnung, aber auf keiner Bitrate kommt auch nur "
                 + "ein Frame an. Der Bus ist also nicht erreichbar: CAN-H/CAN-L "
                 + "vertauscht, falscher CAN-Strang, fehlender Gleichtaktbezug, "
-                + "oder am Bus sendet gerade niemand.";
+                + "oder am Bus sendet gerade niemand.");
       } else if (best.bitrate !== 250000) {
         kind = "warn";
-        verdict = `Frames kommen bei ${best.bitrate / 1000} kBit/s an, nicht bei `
+        verdict = T("Frames kommen bei {1} kBit/s an, nicht bei "
                 + "250 kBit/s. Der Bus läuft mit einer anderen Bitrate als "
-                + "E3-Geräte üblicherweise verwenden.";
+                + "E3-Geräte üblicherweise verwenden.", best.bitrate / 1000);
       } else {
         kind = "ok";
-        verdict = "Verkabelung und Bitrate stimmen — es kommen Frames an. "
+        verdict = T("Verkabelung und Bitrate stimmen — es kommen Frames an. "
                 + "Bleibt der TX-Fehlerzähler trotzdem stehen, quittiert niemand "
                 + "das Senden; das deutet auf Abschlusswiderstand oder einen Bus, "
-                + "auf dem sonst kein aktiver Knoten hängt.";
+                + "auf dem sonst kein aktiver Knoten hängt.");
       }
       /* While listening the node never drives the bus, not even the ACK bit.
          Errors seen here are on the wire or in the receive path; errors that
@@ -1995,18 +1993,18 @@ function initApp() {
         /* The same frame thousands of times in a row: nobody acknowledged
            it, so the transmitter kept retrying. This device is the only
            other node, and the sweep cannot judge the wire here. */
-        verdict += ` Beim Mithören kam dasselbe Frame ${best.repeats}-mal hintereinander: `
+        verdict += " " + T("Beim Mithören kam dasselbe Frame {1}-mal hintereinander: "
           + "dieses Gerät ist der einzige andere Knoten am Bus. Ohne sein ACK wiederholt "
           + "die Steuerung jedes Frame im Dauerlauf, die Busfehler aus dem Sweep sagen "
-          + "hier nichts über die Leitung. Die Steuerung erholt sich von selbst.";
+          + "hier nichts über die Leitung. Die Steuerung erholt sich von selbst.", best.repeats);
       } else if (best && best.bitrate === 250000) {
         verdict += best.errors
-          ? ` Beim reinen Mithören sah der Controller in 2 s ${best.errors} Busfehler. `
+          ? " " + T("Beim reinen Mithören sah der Controller in 2 s {1} Busfehler. "
             + "Die Störung liegt auf der Leitung oder im Empfangsweg, nicht am "
-            + "eigenen Senden dieses Geräts."
-          : " Beim reinen Mithören gab es in 2 s keinen Busfehler. Zählt die Karte "
+            + "eigenen Senden dieses Geräts.", best.errors)
+          : " " + T("Beim reinen Mithören gab es in 2 s keinen Busfehler. Zählt die Karte "
             + "im Normalbetrieb welche, entstehen sie erst, wenn dieses Gerät selbst "
-            + "auf den Bus treibt, und sei es nur das ACK-Bit.";
+            + "auf den Bus treibt, und sei es nur das ACK-Bit.");
       }
 
       const rows = (d.rates || []).map((r) =>
@@ -2017,7 +2015,7 @@ function initApp() {
 
       out.innerHTML =
         `<p class="pill ${kind}" style="display:inline-block">Loopback: `
-        + `${d.loopback ? "bestanden" : "fehlgeschlagen"}</p>`
+        + `${T(d.loopback ? "bestanden" : "fehlgeschlagen")}</p>`
         + `<div class="warnbox" style="margin-top:10px">${verdict}</div>`
         + '<div class="tablewrap"><table><thead><tr><th>Bitrate</th>'
         + '<th class="num">Frames in 2 s</th><th class="num">Busfehler in 2 s</th>'
@@ -2033,10 +2031,10 @@ function initApp() {
     const mode = $("scan-mode").value;
     const lo = parseId($("scan-lo").value), hi = parseId($("scan-hi").value);
     const addrs = Math.max(1, hi - lo + 1);
-    if (addrs > 256 && !confirm(
-        `${addrs} Adressen werden abgefragt — die Gerätesuche allein dauert `
-      + `etwa ${Math.ceil(addrs * 0.2 / 60)} Minuten, danach kommt noch die `
-      + "Datenpunkt-Phase je gefundenem Gerät. Fortfahren?")) return;
+    if (addrs > 256 && !confirm(T(
+        "{1} Adressen werden abgefragt — die Gerätesuche allein dauert "
+      + "etwa {2} Minuten, danach kommt noch die "
+      + "Datenpunkt-Phase je gefundenem Gerät. Fortfahren?", addrs, Math.ceil(addrs * 0.2 / 60)))) return;
     if (mode === "full" && !confirm(
         "Ein Vollscan dauert 10 bis 20 Minuten pro Gerät und belegt so lange den "
       + "CAN-Bus. Trotzdem starten?")) return;
@@ -2128,10 +2126,9 @@ function initApp() {
   $("ota-start").onclick = () => {
     const file = otaFile.files[0];
     if (!file) return;
-    if (!confirm(
-        `${file.name} (${Math.round(file.size / 1024)} KiB) hochladen?\n\n`
-      + "Das Gerät startet danach neu. Die laufende Firmware bleibt bis zum "
-      + "Abschluss unangetastet.")) return;
+    if (!confirm(T("{1} ({2} KiB) hochladen?", file.name, Math.round(file.size / 1024)) + "\n\n"
+      + T("Das Gerät startet danach neu. Die laufende Firmware bleibt bis zum "
+      + "Abschluss unangetastet."))) return;
 
     const bar = $("ota-bar"), msg = $("ota-msg");
     $("ota-progress").hidden = false;
@@ -2145,8 +2142,8 @@ function initApp() {
       if (!e.lengthComputable) return;
       const pct = (100 * e.loaded) / e.total;
       bar.style.width = `${pct}%`;
-      msg.textContent = `${Math.round(e.loaded / 1024)} von `
-                      + `${Math.round(e.total / 1024)} KiB (${Math.round(pct)} %)`;
+      msg.textContent = T("{1} von {2} KiB ({3} %)", Math.round(e.loaded / 1024),
+                          Math.round(e.total / 1024), Math.round(pct));
     };
     xhr.onload = () => {
       let body = {};
@@ -2156,7 +2153,7 @@ function initApp() {
         toast("Update eingespielt, Neustart läuft.", "ok");
         waitForRestart(msg, "Übertragen.", true);
       } else {
-        msg.textContent = body.error || `Fehlgeschlagen (HTTP ${xhr.status})`;
+        msg.textContent = body.error || T("Fehlgeschlagen (HTTP {1})", xhr.status);
         toast(msg.textContent, "err");
         $("ota-start").disabled = false;
         otaFile.disabled = false;
@@ -2188,8 +2185,8 @@ function initApp() {
       const pct = (100 * e.loaded) / e.total;
       bar.style.width = `${pct}%`;
       if (msg) {
-        msg.textContent = `${Math.round(e.loaded / 1024)} von `
-                        + `${Math.round(e.total / 1024)} KiB (${Math.round(pct)} %)`;
+        msg.textContent = T("{1} von {2} KiB ({3} %)", Math.round(e.loaded / 1024),
+                            Math.round(e.total / 1024), Math.round(pct));
       }
     };
     xhr.onload = () => {
@@ -2210,14 +2207,14 @@ function initApp() {
     $("fs-upload").disabled = true;
     let done = 0;
     for (const f of files) {
-      $("fs-msg").textContent = `Lade ${f.name} …`;
+      $("fs-msg").textContent = T("Lade {1} …", f.name);
       const path = `/data/www/${encodeURIComponent(f.name)}`;
       const ok = await upload(`/api/fs?path=${path}`, f, null, null,
-        (ok, body) => { if (!ok) toast(`${f.name}: ${body.error || "fehlgeschlagen"}`, "err"); });
+        (ok, body) => { if (!ok) toast(`${f.name}: ${body.error || T("fehlgeschlagen")}`, "err"); });
       if (ok) done++;
     }
-    $("fs-msg").textContent = `${done} von ${files.length} Dateien ersetzt.`
-                            + (done ? " Seite neu laden, um sie zu sehen." : "");
+    $("fs-msg").textContent = T("{1} von {2} Dateien ersetzt.", done, files.length)
+                            + (done ? " " + T("Seite neu laden, um sie zu sehen.") : "");
     if (done) toast("Hochgeladen. Mit Strg+F5 neu laden.", "ok");
     $("fs-upload").disabled = false;
   };
@@ -2227,17 +2224,16 @@ function initApp() {
   $("st-upload").onclick = async () => {
     const f = stFile.files[0];
     if (!f) return;
-    if (!confirm(
-        `${f.name} (${Math.round(f.size / 1024)} KiB) auf die Storage-Partition schreiben?\n\n`
-      + "Auswahl und Scan-Ergebnis trägt das Gerät selbst hinüber. "
-      + "Das Gerät startet danach neu.")) return;
+    if (!confirm(T("{1} ({2} KiB) auf die Storage-Partition schreiben?", f.name, Math.round(f.size / 1024))
+      + "\n\n" + T("Auswahl und Scan-Ergebnis trägt das Gerät selbst hinüber. "
+      + "Das Gerät startet danach neu."))) return;
     $("st-progress").hidden = false;
     $("st-upload").disabled = true;
     await upload("/api/storage", f, $("st-bar"), $("st-msg"), (ok, body, status) => {
       if (ok) {
         waitForRestart($("st-msg"), "Geschrieben.");
       } else {
-        $("st-msg").textContent = body.error || `Fehlgeschlagen (HTTP ${status})`;
+        $("st-msg").textContent = body.error || T("Fehlgeschlagen (HTTP {1})", status);
         $("st-upload").disabled = false;
       }
     });
@@ -2307,11 +2303,10 @@ function initApp() {
   $("imp-run").onclick = async () => {
     const f = impFile.files[0];
     if (!f) return;
-    if (!confirm(
-        `${f.name} einspielen?\n\n`
-      + "Überschreibt WLAN, MQTT, Systemeinstellungen und die Datenpunkt-Auswahl. "
+    if (!confirm(T("{1} einspielen?", f.name) + "\n\n"
+      + T("Überschreibt WLAN, MQTT, Systemeinstellungen und die Datenpunkt-Auswahl. "
       + "Das Gerät startet danach neu — falls die Sicherung ein anderes WLAN "
-      + "enthält, ist es anschließend dort erreichbar.")) return;
+      + "enthält, ist es anschließend dort erreichbar."))) return;
 
     $("imp-run").disabled = true;
     $("imp-msg").textContent = "Wird eingespielt…";
@@ -2320,7 +2315,7 @@ function initApp() {
         toast("Wiederhergestellt, Neustart läuft.", "ok");
         waitForRestart($("imp-msg"), "Eingespielt.");
       } else {
-        $("imp-msg").textContent = body.error || `Fehlgeschlagen (HTTP ${status})`;
+        $("imp-msg").textContent = body.error || T("Fehlgeschlagen (HTTP {1})", status);
         toast($("imp-msg").textContent, "err");
         $("imp-run").disabled = false;
       }
@@ -2336,7 +2331,7 @@ function initApp() {
       all: "alles außer den WLAN-Zugangsdaten",
     };
     b.onclick = async () => {
-      if (!confirm(`Wirklich ${labels[what]} zurücksetzen?`)) return;
+      if (!confirm(T("Wirklich {1} zurücksetzen?", T(labels[what])))) return;
       try {
         await api("/api/reset", { method: "POST", body: JSON.stringify({ what }) });
         toast("Zurückgesetzt.", "ok");
@@ -2380,11 +2375,11 @@ function initApp() {
   $("gh-start").onclick = async () => {
     const watts = Number($("gh-watts").value);
     const minutes = Number($("gh-min").value);
-    const what = watts < 0 ? `${-watts} W aus dem Netz ziehen`
-                           : `${watts} W ins Netz einspeisen`;
-    if (!confirm(`${what}, ${minutes} Minuten lang?\n\n`
-               + `Die Eigenverbrauchsregelung wird so lange überschrieben. `
-               + `Nach Ablauf übernimmt sie von selbst wieder.`)) return;
+    const what = watts < 0 ? T("{1} W aus dem Netz ziehen", -watts)
+                           : T("{1} W ins Netz einspeisen", watts);
+    if (!confirm(T("{1}, {2} Minuten lang?", what, minutes) + "\n\n"
+               + T("Die Eigenverbrauchsregelung wird so lange überschrieben. "
+               + "Nach Ablauf übernimmt sie von selbst wieder."))) return;
     try {
       await api("/api/grid", { method: "POST", body: JSON.stringify({
         ecu: Number($("gh-ecu").value), watts, seconds: minutes * 60 }) });
@@ -2395,9 +2390,10 @@ function initApp() {
     const mode = $("sh-mode").value;
     const minutes = Number($("sh-min").value);
     if (mode !== "normal"
-        && !confirm(`Speicher auf "${mode}" setzen, ${minutes} Minuten lang?\n\n`
-                  + `Die Regelung der Anlage wird so lange überschrieben. `
-                  + `Nach Ablauf übernimmt sie von selbst wieder.`)) return;
+        && !confirm(T("Speicher auf \"{1}\" setzen, {2} Minuten lang?",
+                      $("sh-mode").selectedOptions[0]?.textContent || mode, minutes) + "\n\n"
+                  + T("Die Regelung der Anlage wird so lange überschrieben. "
+                  + "Nach Ablauf übernimmt sie von selbst wieder."))) return;
     try {
       await api("/api/grid", { method: "POST", body: JSON.stringify({
         ecu: Number($("gh-ecu").value), storage: mode, seconds: minutes * 60 }) });
@@ -2414,10 +2410,10 @@ function initApp() {
   $("gh-charge-start").onclick = async () => {
     const charge = Math.abs(Number($("gh-charge").value));
     const minutes = Number($("gh-min").value);
-    if (!confirm(`Speicher mit ${charge} W laden, ${minutes} Minuten lang?\n\n`
-               + `Der Netzsollwert wird dafür aus Hausverbrauch und Ladeleistung `
-               + `nachgeführt, höchstens 6000 W Bezug. Nach Ablauf regelt die `
-               + `Anlage von selbst weiter.`)) return;
+    if (!confirm(T("Speicher mit {1} W laden, {2} Minuten lang?", charge, minutes) + "\n\n"
+               + T("Der Netzsollwert wird dafür aus Hausverbrauch und Ladeleistung "
+               + "nachgeführt, höchstens 6000 W Bezug. Nach Ablauf regelt die "
+               + "Anlage von selbst weiter."))) return;
     try {
       await api("/api/grid", { method: "POST", body: JSON.stringify({
         ecu: Number($("gh-ecu").value), charge, seconds: minutes * 60 }) });
@@ -2430,8 +2426,8 @@ function initApp() {
     try { value = JSON.parse($("dbg-value").value); }
     catch { return toast("Der Wert ist kein gültiges JSON.", "err"); }
     const force = $("dbg-force").checked;
-    if (!confirm(`DID ${$("dbg-did").value} auf ${$("dbg-value").value} schreiben?`
-                 + (force ? "\n\nDer Schreibschutz der Datenbank wird dabei übergangen."
+    if (!confirm(T("DID {1} auf {2} schreiben?", $("dbg-did").value, $("dbg-value").value)
+                 + (force ? "\n\n" + T("Der Schreibschutz der Datenbank wird dabei übergangen.")
                           : ""))) return;
     try {
       await api("/api/write", {
@@ -2464,13 +2460,13 @@ async function loadCrash() {
   const d = c.dump;
   $("crash-info").innerHTML = "";
   const line = (k, v) => el("div", {}, el("span", { className: "muted",
-                             textContent: k + ": " }), el("span", { textContent: v }));
+                             textContent: T(k) + ": " }), el("span", { textContent: v }));
   $("crash-info").append(
     line("Task", d.task),
     line("Programmzähler", d.pc),
-    line("Ursache", `${d.cause}, Adresse ${d.vaddr}`),
+    line("Ursache", T("{1}, Adresse {2}", d.cause, d.vaddr)),
     line("Build", d.elfSha),
-    line("Rückverfolgung", (d.bt || []).join(" ") + (d.corrupted ? "  (unvollständig)" : "")));
+    line("Rückverfolgung", (d.bt || []).join(" ") + (d.corrupted ? "  " + T("(unvollständig)") : "")));
 
   /* The report survives restarts and updates until someone deletes it. One
      from another build is not "the last session", and saying so sent the
@@ -2496,7 +2492,7 @@ function initUpdate() {
   const paint = (u) => {
     if (u) {
       backupOk = u.backupAgeS >= 0 && u.backupAgeS < u.backupValidS;
-      $("up-current").textContent = `Installiert ist ${u.current}.`;
+      $("up-current").textContent = T("Installiert ist {1}.", u.current);
     }
     $("up-s1").classList.toggle("done", backupOk);
     $("up-bk-state").textContent = backupOk ? "" : "— noch nicht erledigt";
@@ -2535,16 +2531,16 @@ function initUpdate() {
         if (u.state !== "checking") break;
       }
       if (u.state === "failed") throw new Error(u.error);
-      if (u.state === "checking") throw new Error("keine Antwort vom Update-Server");
+      if (u.state === "checking") throw new Error(T("keine Antwort vom Update-Server"));
       const a = u.available;
       src = { kind: "net", channel, version: a.version };
       $("up-file").value = "";
       out.textContent = a.version === u.current
-        ? `Version ${a.version} ist bereits installiert. Erneut einspielen ist möglich.`
-        : `Verfügbar: ${a.version} (${kib(a.size)}), installiert ist ${u.current}.`;
+        ? T("Version {1} ist bereits installiert. Erneut einspielen ist möglich.", a.version)
+        : T("Verfügbar: {1} ({2}), installiert ist {3}.", a.version, kib(a.size), u.current);
     } catch (e) {
       src = null;
-      out.textContent = `Suche fehlgeschlagen: ${e.message}`;
+      out.textContent = T("Suche fehlgeschlagen: {1}", e.message);
     }
     $("up-check").disabled = false;
     if (!await load()) paint();
@@ -2553,7 +2549,7 @@ function initUpdate() {
   $("up-file").onchange = () => {
     const f = $("up-file").files[0];
     src = f ? { kind: "file", file: f } : null;
-    $("up-choice").textContent = f ? `Datei: ${f.name} (${kib(f.size)})` : "";
+    $("up-choice").textContent = f ? T("Datei: {1} ({2})", f.name, kib(f.size)) : "";
     paint();
   };
 
@@ -2567,8 +2563,8 @@ function initUpdate() {
   const finished = (kept, keepFailed) => {
     bar.style.width = "100%";
     const note = keepFailed
-      ? `Eingespielt, aber ${keepFailed} Datei(en) ließen sich nicht übernehmen — `
-        + "nach dem Neustart die Sicherung einspielen."
+      ? T("Eingespielt, aber {1} Datei(en) ließen sich nicht übernehmen — "
+        + "nach dem Neustart die Sicherung einspielen.", keepFailed)
       : "Eingespielt.";
     waitForRestart(msg, note, true);
   };
@@ -2595,8 +2591,8 @@ function initUpdate() {
          now tells whether that was the end of the update or a crash. */
       if (u.state === "idle") {
         if (u.current === target) return finished(0, 0);
-        return failed(`Das Gerät ist neu gestartet, ohne das Update einzuspielen `
-                      + `(läuft: ${u.current}). Ob es abgestürzt ist, zeigt der Reiter Status.`);
+        return failed(T("Das Gerät ist neu gestartet, ohne das Update einzuspielen "
+                      + "(läuft: {1}). Ob es abgestürzt ist, zeigt der Reiter Status.", u.current));
       }
       if (u.state === "installing") {
         seenInstall = true;
@@ -2604,8 +2600,8 @@ function initUpdate() {
         msg.textContent = "Geladen und geprüft. Das Gerät schreibt jetzt, nicht ausschalten.";
       } else if (u.total) {
         bar.style.width = `${(100 * u.received) / u.total}%`;
-        msg.textContent = `Das Gerät lädt ${u.version || "das Update"}: `
-                        + `${kib(u.received)} von ${kib(u.total)}`;
+        msg.textContent = T("Das Gerät lädt {1}: {2} von {3}", u.version || T("das Update"),
+                            kib(u.received), kib(u.total));
       } else {
         msg.textContent = "Das Gerät verbindet sich mit dem Update-Server …";
       }
@@ -2620,14 +2616,14 @@ function initUpdate() {
       if (!e.lengthComputable) return;
       bar.style.width = `${(100 * e.loaded) / e.total}%`;
       msg.textContent = e.loaded < e.total
-        ? `${kib(e.loaded)} von ${kib(e.total)}`
+        ? T("{1} von {2}", kib(e.loaded), kib(e.total))
         : "Übertragen. Das Gerät prüft und schreibt jetzt, nicht ausschalten.";
     };
     xhr.onload = () => {
       let body = {};
       try { body = JSON.parse(xhr.responseText); } catch { /* ignore */ }
       if (xhr.status >= 200 && xhr.status < 300) finished(body.kept, body.keepFailed);
-      else failed(body.error || `Fehlgeschlagen (HTTP ${xhr.status})`);
+      else failed(body.error || T("Fehlgeschlagen (HTTP {1})", xhr.status));
     };
     /* The connection can drop while the device is busy writing flash. What
        happened is on the device, so ask it instead of guessing. */
@@ -2641,9 +2637,9 @@ function initUpdate() {
 
   $("up-run").onclick = async () => {
     if (!src || running) return;
-    const what = src.kind === "net" ? `Version ${src.version} aus dem Netz` : src.file.name;
-    if (!confirm(`${what} einspielen?\n\nDas dauert zwei bis drei Minuten. `
-               + "In dieser Zeit das Gerät nicht ausschalten.")) return;
+    const what = src.kind === "net" ? T("Version {1} aus dem Netz", src.version) : src.file.name;
+    if (!confirm(T("{1} einspielen?", what) + "\n\n" + T("Das dauert zwei bis drei Minuten. "
+               + "In dieser Zeit das Gerät nicht ausschalten."))) return;
     running = true;
     paint();
     $("up-progress").hidden = false;
@@ -2769,14 +2765,17 @@ function plantModel(roles) {
      not); the outdoor unit names the size. */
   let name = (i && i.family) || (o && o.family) || (roles.outdoor ? "Vitocal" : "Wärmeerzeuger");
   if (!i && kw) name += `, ${fmtDe(kw / 1000, 0)} kW`;
-  const parts = [i && i.unit, o && o.unit].filter(Boolean);
+  const parts = [i && i.unit, o && o.unit].filter(Boolean)
+    .map((u) => u.replace(/^(Innengerät|Außeneinheit)/, (w) => T(w)));
   if (parts.length) name += ` (${parts.join("; ")})`;
   return name;
 }
 
 function fmtDe(v, digits) {
-  return Number(v).toFixed(digits).replace(".", ",");
+  const s = Number(v).toFixed(digits);
+  return LANG === "en" ? s : s.replace(".", ",");
 }
+const LOCALE = LANG === "en" ? "en-GB" : "de-DE";
 
 function derivePlant() {
   const roles = plantRoles();
@@ -2842,7 +2841,7 @@ function derivePlant() {
                  && (has("indoor", 526) || has("indoor", 331) || has("indoor", 365));
   return {
     roles, probed,
-    model: plantModel(roles).replace(/^Wärmeerzeuger/, boiler ? "Gas-Brennwertgerät" : "Wärmeerzeuger"),
+    model: plantModel(roles).replace(/^Wärmeerzeuger/, T(boiler ? "Gas-Brennwertgerät" : "Wärmeerzeuger")),
     nominalW: plantVal("indoor", 2342) || plantVal("outdoor", 2342) || 0,
     serialIndoor: plantVal("indoor", 377) || "",
     serialOutdoor: plantVal("outdoor", 377) || "",
@@ -2939,7 +2938,7 @@ async function probePlant() {
   try {
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      $("plant-msg").textContent = `Sondiere… ${i + 1}/${list.length} (DID ${p.did})`;
+      $("plant-msg").textContent = T("Sondiere… {1}/{2} (DID {3})", i + 1, list.length, p.did);
       try {
         const r = await api(`/api/read?ecu=${roles[p.role].addr}&did=${p.did}`);
         reads[`${p.role}:${p.did}`] = r.value;
@@ -2955,9 +2954,9 @@ async function probePlant() {
       reads,
     };
     await api("/api/plant", { method: "PUT", body: JSON.stringify(plant) });
-    $("plant-msg").textContent = `Sondiert: ${list.length} Datenpunkte.`;
+    $("plant-msg").textContent = T("Sondiert: {1} Datenpunkte.", list.length);
   } catch (e) {
-    $("plant-msg").textContent = `Sondierung fehlgeschlagen: ${e.message}`;
+    $("plant-msg").textContent = T("Sondierung fehlgeschlagen: {1}", e.message);
   } finally {
     plantBusy = false;
     $("plant-probe").disabled = false;
@@ -3188,7 +3187,7 @@ function buildBoilerSvg(p) {
   [1, 2, 3, 4].forEach((n, i) => {
     const x = 640 + i * 84;
     const c = p.circuits.find((k) => k.n === n);
-    const full = c && c.name ? c.name : `Heizkreis ${n}`;
+    const full = c && c.name ? c.name : T("Heizkreis {1}", n);
     const label = full.length > 13 ? full.slice(0, 12) + "…" : full;
     const lbl = L(x, 365, label);
     if (label.length > 10) lbl.style.fontSize = "10px";
@@ -3285,7 +3284,7 @@ function buildPlantSvg(p) {
   [1, 2, 3, 4].forEach((n, i) => {
     const x = 700 + i * 84;
     const c = p.circuits.find((k) => k.n === n);
-    const full = c && c.name ? c.name : `Heizkreis ${n}`;
+    const full = c && c.name ? c.name : T("Heizkreis {1}", n);
     const label = full.length > 13 ? full.slice(0, 12) + "…" : full;
     const lbl = L(x, 373, label);
     if (label.length > 10) lbl.style.fontSize = "10px";
@@ -3388,7 +3387,7 @@ function energySlots() {
   };
   const W = (x) => (x === undefined ? "–" : `${fmtDe(x, 0)} W`);
   const kWh = (wh) => (wh === undefined ? "–"
-    : `${(wh / 1000).toLocaleString("de-DE", { maximumFractionDigits: wh < 100000 ? 1 : 0 })} kWh`);
+    : `${(wh / 1000).toLocaleString(LOCALE, { maximumFractionDigits: wh < 100000 ? 1 : 0 })} kWh`);
   add(1690, (v) => {
     energyNum.pv = num(v, "ActivePower cumulated");
     return { "en-pv": W(energyNum.pv) };
@@ -3463,7 +3462,7 @@ function buildEnergySvg(slots) {
         sv("g", { class: "sym" },
           sv("path", { d: `M66,${y + 22} L78,${y - 22} H134 L122,${y + 22} Z`, fill: "#0b1020" }),
           sv("path", { d: `M85,${y + 22} L97,${y - 22} M104,${y + 22} L116,${y - 22} M72,${y} H128` })),
-        L(100, y + 40, `String ${n}`),
+        L(100, y + 40, T("String {1}", n)),
         V(`en-sp${n}`, 192, y - 10),
         V(`en-sv${n}`, 192, y + 20, "lbl"));
       svg.append(g);
@@ -3509,7 +3508,7 @@ function buildEnergySvg(slots) {
         V(`en-m${n}v`, x + 39, 326),
         V(`en-m${n}t`, x + 39, 346, "lbl"),
         V(`en-m${n}c`, x + 39, 370, "lbl"),
-        L(x + 39, 402, `Modul ${n}`)));
+        L(x + 39, 402, T("Modul {1}", n))));
     }
   }
   return svg;
@@ -3588,7 +3587,7 @@ async function renderPlantControls(p) {
   }
   const dev = p.roles.indoor;
   const groups = p.circuits.map((c) => ({
-    title: `Heizkreis ${c.n}${c.name ? ` „${c.name}“` : ""}`,
+    title: T("Heizkreis {1}", c.n) + (c.name ? ` „${c.name}“` : ""),
     items: PLANT_CTL_CIRCUIT.map((t) => ({ ...t, did: t.did(c.n - 1) })),
   }));
   if (p.dhw) {
@@ -3613,7 +3612,7 @@ async function renderPlantControls(p) {
       rows.push(el("label", { className: "small", style: "display:flex;gap:8px;align-items:baseline;margin:4px 0" }, box,
         el("span", { style: inline, textContent: it.label }),
         el("span", { className: "muted", style: inline,
-                     textContent: `DID ${it.did}${ready ? " — schon in der Auswahl" : ""}` })));
+                     textContent: `DID ${it.did}` + (ready ? " — " + T("schon in der Auswahl") : "") })));
       if (!ready) offered++;
     }
     if (rows.length) {
@@ -3657,13 +3656,13 @@ async function plantCtlAdd(btn) {
     }
     await api("/api/points", { method: "PUT", body: JSON.stringify([...selection.values()]) });
     await loadPoints();
-    $("plant-ctl-msg").textContent = `${added} aufgenommen, ${changed} für Home Assistant freigeschaltet.`;
+    $("plant-ctl-msg").textContent = T("{1} aufgenommen, {2} für Home Assistant freigeschaltet.", added, changed);
   } catch (e) {
     $("plant-ctl-msg").textContent = e.message;
   }
   await renderPlantControls(p);
   if (added || changed) {
-    $("plant-ctl-msg").textContent = `${added} aufgenommen, ${changed} für Home Assistant freigeschaltet.`;
+    $("plant-ctl-msg").textContent = T("{1} aufgenommen, {2} für Home Assistant freigeschaltet.", added, changed);
   }
 }
 
@@ -3683,7 +3682,7 @@ function renderPlant() {
   const p = plantProfile;
   const kv = (k, v) => prof.append(el("div", { className: "kv" },
     el("div", { className: "k", textContent: k }), el("div", { className: "v", textContent: v })));
-  const yesno = (b) => (b ? "ja" : "nein");
+  const yesno = (b) => T(b ? "ja" : "nein");
   kv("Modell", p.model);
   kv("Innengerät", p.roles.indoor ? `${p.roles.indoor.addrHex} ${p.roles.indoor.prop}` : "–");
   kv("Außeneinheit", p.roles.outdoor ? `${p.roles.outdoor.addrHex} ${p.roles.outdoor.prop}` : "keine");
@@ -3702,11 +3701,11 @@ function renderPlant() {
     kv("Expansionsventile", String(p.eev));
     kv("Vierwegeventil", yesno(p.fourWay));
   } else {
-    kv("Brennermodulation", p.modulation ? "ja (DID 526)" : "nicht im Scan");
+    kv("Brennermodulation", p.modulation ? T("ja (DID {1})", 526) : T("nicht im Scan"));
   }
-  kv("Umschaltventil", p.diverter ? `ja (DID ${p.diverter})` : "nein");
+  kv("Umschaltventil", p.diverter ? T("ja (DID {1})", p.diverter) : T("nein"));
   kv("Warmwasserspeicher", yesno(p.dhw));
-  kv("Pufferspeicher", p.buffer.length ? `ja (DID ${p.buffer.join(", ")})` : "nein");
+  kv("Pufferspeicher", p.buffer.length ? T("ja (DID {1})", p.buffer.join(", ")) : T("nein"));
   const CIRCUIT_DE = {
     NormalCentralHeating: "Heizung", UnderFloorCentralHeating: "Fußbodenheizung",
     SwimmingPool: "Schwimmbad", Baseboard: "Sockelheizung", Radiator: "Heizkörper",
@@ -3715,11 +3714,12 @@ function renderPlant() {
   };
   kv("Heizkreise", p.circuits.length
      ? p.circuits.map((c) => {
-         const bits = [CIRCUIT_DE[c.type] || c.type, c.mixer ? "gemischt" : "", c.pump ? "eigene Pumpe" : ""].filter(Boolean);
+         const bits = [CIRCUIT_DE[c.type] ? T(CIRCUIT_DE[c.type]) : c.type,
+                       c.mixer ? T("gemischt") : "", c.pump ? T("eigene Pumpe") : ""].filter(Boolean);
          return `${c.name || c.n}${bits.length ? " (" + bits.join(", ") + ")" : ""}`;
        }).join(", ")
-     : "keiner");
-  kv("Heizstab", p.heater ? (p.heaterW ? `${fmtDe(p.heaterW / 1000, 1)} kW` : "ja") : "nein");
+     : T("keiner"));
+  kv("Heizstab", p.heater ? (p.heaterW ? `${fmtDe(p.heaterW / 1000, 1)} kW` : T("ja")) : T("nein"));
   kv("Solar", yesno(p.solar));
   kv("Durchflusssensor", yesno(p.flowSensor));
   kv("Drucksensor", yesno(p.pressure));
@@ -3736,7 +3736,7 @@ function renderPlant() {
     /* The list names sensors too: a Vitodens 333-F lists its outdoor sensor,
        and under "Aktoren (DID 1238)" that read as if the outside temperature
        came from datapoint 1238 (discussion #23). */
-    kv("Aktoren und Sensoren (laut DID 1238)", p.actors.map((d) => ACTOR_DE[d] || didNames[d] || `DID ${d}`).join(", "));
+    kv("Aktoren und Sensoren (laut DID 1238)", p.actors.map((d) => (ACTOR_DE[d] ? T(ACTOR_DE[d]) : didNames[d] || `DID ${d}`)).join(", "));
   }
   kv("Seriennummern", [p.serialIndoor, p.serialOutdoor].filter(Boolean).join(" / ") || "–");
   const raw = Object.entries(p.matrix).filter(([, v]) => typeof v === "string").map(([k, v]) => `${k}: ${v}`);
@@ -3746,7 +3746,7 @@ function renderPlant() {
       el("div", { className: "mono small", style: "word-break: break-all; white-space: pre-wrap",
                   textContent: raw.join("\n") })));
   }
-  $("plant-msg").textContent = plant.at ? `Sondiert am ${new Date(plant.at).toLocaleString("de-DE")}` : "";
+  $("plant-msg").textContent = plant.at ? T("Sondiert am {1}", new Date(plant.at).toLocaleString(LOCALE)) : "";
 
   if (!p.drawable) {
     $("plant-note").textContent = "Weder Verdichter noch Brenner im Scan: dafür gibt es noch kein Schema.";
@@ -3955,7 +3955,7 @@ async function plantHaPoints(btn) {
     }
     await api("/api/points", { method: "PUT", body: JSON.stringify([...selection.values()]) });
     await loadPoints();
-    $("plant-ha-msg").textContent = `${added} Datenpunkte aufgenommen, ${flagged} für HA freigeschaltet.`;
+    $("plant-ha-msg").textContent = T("{1} Datenpunkte aufgenommen, {2} für HA freigeschaltet.", added, flagged);
   } catch (e) {
     $("plant-ha-msg").textContent = e.message;
   } finally {
@@ -4047,11 +4047,11 @@ async function plantHaCard(btn) {
     const lines = ["type: picture-elements"];
     if (mqttOn) {
       lines.push(`image_entity: image.${slug(base)}_anlagenschema`,
-                 `# Alternativ ohne MQTT-Bild: image: /local/plant.svg (Datei aus „SVG herunterladen“ nach config/www)`,
-                 `# Fertiges Bild mit Werten (Grafana u. a.): MQTT-Topic ${base}/plant/live, retained, image/svg+xml, jede Minute; Base64 auf ${base}/plant/live/b64`);
+                 "# " + T("Alternativ ohne MQTT-Bild: image: /local/plant.svg (Datei aus „SVG herunterladen“ nach config/www)"),
+                 "# " + T("Fertiges Bild mit Werten (Grafana u. a.): MQTT-Topic {1}/plant/live, retained, image/svg+xml, jede Minute; Base64 auf {1}/plant/live/b64", base));
     } else {
       lines.push(`image: /local/plant.svg`,
-                 `# Datei aus „SVG herunterladen“ nach config/www kopieren; nur im LAN geht auch http://${location.host}/plant.svg`);
+                 "# " + T("Datei aus „SVG herunterladen“ nach config/www kopieren; nur im LAN geht auch http://{1}/plant.svg", location.host));
     }
     lines.push("elements:");
     for (const s of plantActiveSlots()) {
@@ -4085,7 +4085,9 @@ async function plantHaCard(btn) {
     ta.value = lines.join("\n");
     ta.hidden = false;
     $("plant-ha-copy").hidden = false;
-    $("plant-ha-msg").textContent = `Bild gespeichert${mqttOn ? ` und per MQTT veröffentlicht; das Bild mit Werten folgt jede Minute auf ${base}/plant/live` : ""}, ${plantActiveSlots().length} Werte in der Karte.`;
+    $("plant-ha-msg").textContent = (mqttOn
+      ? T("Bild gespeichert und per MQTT veröffentlicht; das Bild mit Werten folgt jede Minute auf {1}/plant/live, {2} Werte in der Karte.", base, plantActiveSlots().length)
+      : T("Bild gespeichert, {1} Werte in der Karte.", plantActiveSlots().length));
   } catch (e) {
     $("plant-ha-msg").textContent = e.message;
   } finally {

@@ -11,6 +11,15 @@ bis dahin auf der Flash-Seite lag.
 
 ## Unveröffentlicht
 
+### Hinzugefügt
+
+- **Englische Oberfläche.** Oben rechts gibt es eine Sprachauswahl DE/EN;
+  ohne Auswahl richtet sich die Seite nach der Browsersprache. Übersetzt ist
+  die Weboberfläche samt Anlagenschema. Was die Firmware selbst erzeugt
+  (Namen der Home-Assistant-Entitäten, MQTT-Meldungen, das Bild auf
+  `<Basis>/plant/live`, Fehlermeldungen der API), bleibt vorerst deutsch.
+  Angeregt von titoum-be (#35).
+
 ### Behoben
 
 - **„homeassistant"-Zweig im Broker, ohne dass etwas angemeldet war.** Beim

@@ -45,6 +45,7 @@ storage:
 
 lint:
 	python3 tools/check_symbols.py
+	python3 tools/i18n_check.py
 
 fwinfo:
 	@python3 tools/fwinfo.py
