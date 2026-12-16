@@ -21,8 +21,9 @@ das als erste Software diesen Weg nutzt. Siehe auch die kurze Übersicht unter
 
 **Anmeldung:** Die Weboberfläche kann optional ein Passwort verlangen
 (siehe [Sicherheit](sicherheit.md)). Für diese API ist nur der Modus
-*„API-Schutz aus“* kompatibel: Dann bleibt `/api/*` ohne Zugangsdaten
-erreichbar, während die Oberfläche geschützt ist. Mit *„Auch die API
+*„API-Schutz aus“* kompatibel: Dann bleiben die hier beschriebenen Endpunkte
+ohne Zugangsdaten erreichbar, während Oberfläche und Verwaltung (Sicherung,
+Update, Zurücksetzen, WLAN) geschützt sind. Mit *„Auch die API
 schützen“* antwortet jeder Aufruf ohne gültige Basic-Auth mit `401`;
 ioBroker.e3oncan sendet heute keine Zugangsdaten und kann die Schnittstelle
 dann nicht mehr nutzen. Außerdem erwartet der Adapter `http://`; mit

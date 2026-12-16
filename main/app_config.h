@@ -107,8 +107,9 @@ typedef struct {
 typedef struct {
     bool     enabled;
     /* true: every request needs the login, including the REST API. false:
-     * only the web interface is protected and the REST API stays open, which
-     * is what lets ioBroker.e3oncan keep working without credentials. */
+     * the web interface and the admin endpoints (see routes[] in httpd_api.c)
+     * are protected and the rest of the REST API stays open, which is what
+     * lets ioBroker.e3oncan keep working without credentials. */
     bool     api_protected;
     char     user[CFG_AUTH_USER_MAX];
     uint8_t  salt[CFG_AUTH_SALT_LEN];

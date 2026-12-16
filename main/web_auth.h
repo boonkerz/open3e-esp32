@@ -27,8 +27,12 @@ void web_auth_get_config(auth_cfg_t *out);
 
 /* Check one request. Returns true when it may proceed. When it may not, the
  * 401/429 response has already been sent and the caller must not send
- * anything else. */
-bool web_auth_allow(httpd_req_t *r);
+ * anything else.
+ *
+ * `admin` marks a request that could switch the login off, read the stored
+ * secrets or replace the firmware. It needs the login whenever one is set,
+ * even while the rest of the REST API is left open. */
+bool web_auth_allow(httpd_req_t *r, bool admin);
 
 /* Hash a new password into `cfg` and generate a fresh salt. Empty passwords
  * and ones outside 8..64 characters are refused with a message in `err`. */

@@ -958,8 +958,9 @@
       schützen (<span class="mono">/api/*</span>)</label>
     <p class="small muted" style="margin:-4px 0 12px" id="sec-api-note">Ohne
       API-Schutz bleibt ioBroker.e3oncan ohne Zugangsdaten lauffähig. Wer die
-      API kennt, kann das Gerät dann aber ohne Passwort steuern — die Anmeldung
-      schützt in diesem Fall nur die Oberfläche.</p>
+      API kennt, kann dann aber ohne Passwort Werte lesen und schreiben — die
+      Anmeldung schützt in diesem Fall nur die Oberfläche und die Verwaltung
+      (Sicherung, Update, Zurücksetzen, WLAN).</p>
     <div class="warnbox">
       <b>Passwort vergessen?</b> Dann hilft nur noch
       <i>Einstellungen → Wartung → Alles außer WLAN</i> (solange die Anmeldung
@@ -989,9 +990,8 @@
     <div class="warnbox" style="margin-top:12px">
       <b>Einrichtungs-Hotspot:</b> Solange das Gerät im Einrichtungsmodus ist,
       bleibt die Oberfläche über HTTP auf <span class="mono">192.168.4.1</span>
-      erreichbar. Bricht das WLAN später weg und der Hotspot wird zusätzlich
-      aufgespannt, gilt die HTTPS-Einstellung auch dort — das Captive Portal
-      kann dann nicht mehr automatisch erscheinen.
+      erreichbar. Das gilt auch, wenn das WLAN nicht erreichbar ist und der
+      Hotspot zusätzlich aufgespannt wird; danach geht es mit HTTPS weiter.
     </div>
   </div>
   </div>

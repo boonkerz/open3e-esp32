@@ -6,6 +6,9 @@
 
 #include "esp_log.h"
 #include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/x509.h"
@@ -202,7 +205,7 @@ static bool creds_usable(void)
     return rc == 0;
 }
 
-bool web_tls_ensure(web_tls_creds_t *out)
+static bool load_or_generate(void)
 {
     if (!loaded) {
         loaded = web_cert_get(&certs);
@@ -215,7 +218,43 @@ bool web_tls_ensure(web_tls_creds_t *out)
     if (!loaded) {
         loaded = generate();
     }
-    if (!loaded || !creds_usable()) {
+    return loaded && creds_usable();
+}
+
+/* mbedTLS's X.509 writer and the key check need about 10 KiB of stack, once
+ * per server start. A task that ends afterwards gives that back, instead of
+ * the main task and the transport watcher holding it for good. */
+#define CERT_TASK_STACK 10240
+
+typedef struct {
+    SemaphoreHandle_t done;
+    bool ok;
+} cert_job_t;
+
+static void cert_task(void *arg)
+{
+    cert_job_t *job = arg;
+    job->ok = load_or_generate();
+    xSemaphoreGive(job->done);
+    vTaskDelete(NULL);
+}
+
+bool web_tls_ensure(web_tls_creds_t *out)
+{
+    cert_job_t job = { .done = xSemaphoreCreateBinary() };
+    if (!job.done) {
+        return false;
+    }
+    if (xTaskCreate(cert_task, "web-cert", CERT_TASK_STACK, &job,
+                    uxTaskPriorityGet(NULL), NULL) != pdPASS) {
+        ESP_LOGE(TAG, "no memory for the certificate task");
+        vSemaphoreDelete(job.done);
+        return false;
+    }
+    /* `job` is on this stack, so wait for as long as it takes. */
+    xSemaphoreTake(job.done, portMAX_DELAY);
+    vSemaphoreDelete(job.done);
+    if (!job.ok) {
         return false;
     }
     /* esp_https_server copies exactly this many bytes and hands them to

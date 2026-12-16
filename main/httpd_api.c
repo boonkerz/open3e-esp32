@@ -2512,6 +2512,12 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     if (!j) {
         return send_err(r, 400, "not valid JSON");
     }
+    /* Before anything is applied: without this, switching the login off would
+     * itself need no login while the API is left open. */
+    if (cJSON_GetObjectItem(j, "security") && !web_auth_allow(r, true)) {
+        cJSON_Delete(j);
+        return ESP_OK;
+    }
     bool restart = false;
 
     const cJSON *jm = cJSON_GetObjectItem(j, "mqtt");
@@ -3158,13 +3164,23 @@ static esp_err_t h_fallback(httpd_req_t *r)
 /* Kept at file scope so the server's handler limit is derived from the table
  * rather than tracked by hand. Getting that wrong is silent: registration of
  * the surplus handler fails, and since the wildcard is registered last it was
- * the web interface itself that disappeared. */
+ * the web interface itself that disappeared.
+ *
+ * ADMIN in the last column: this endpoint can switch the login off, hand out
+ * the stored secrets or replace firmware and files, so it needs the login
+ * whenever one is set -- also while the rest of the API is left open. The
+ * Wi-Fi ones belong here because the setup AP has no login: forgetting the
+ * WLAN brings that AP up, and unless somebody changed it, its password is the
+ * default everyone can look up. The "security" block of PUT /api/settings is
+ * checked in its handler. */
+#define ADMIN ((void *)1)
+
 static const httpd_uri_t routes[] = {
     { "/api/status",      HTTP_GET,  h_status,       NULL },
     { "/api/sysinfo",     HTTP_GET,  h_sysinfo,      NULL },
     { "/api/wifi/scan",   HTTP_GET,  h_wifi_scan,    NULL },
-    { "/api/wifi",        HTTP_POST, h_wifi_save,    NULL },
-    { "/api/wifi/forget", HTTP_POST, h_wifi_forget,  NULL },
+    { "/api/wifi",        HTTP_POST, h_wifi_save,    ADMIN },
+    { "/api/wifi/forget", HTTP_POST, h_wifi_forget,  ADMIN },
     { "/api/scan",        HTTP_POST, h_scan_start,   NULL },
     { "/api/scan/abort",  HTTP_POST, h_scan_abort,   NULL },
     { "/api/system",      HTTP_GET,  h_system,       NULL },
@@ -3200,18 +3216,18 @@ static const httpd_uri_t routes[] = {
     { "/api/trace/frames", HTTP_GET, h_trace_frames, NULL },
     { "/api/trace/ids",   HTTP_GET,  h_trace_ids,    NULL },
     { "/api/trace/dump",  HTTP_GET,  h_trace_dump,   NULL },
-    { "/api/export",      HTTP_GET,  h_export,       NULL },
-    { "/api/import",      HTTP_POST, h_import,       NULL },
+    { "/api/export",      HTTP_GET,  h_export,       ADMIN },
+    { "/api/import",      HTTP_POST, h_import,       ADMIN },
     { "/api/settings",    HTTP_GET,  h_settings_get, NULL },
     { "/api/settings",    HTTP_PUT,  h_settings_put, NULL },
-    { "/api/ota",         HTTP_POST, h_ota,          NULL },
-    { "/api/update",        HTTP_GET,  h_update_get,    NULL },
-    { "/api/update",        HTTP_POST, h_update_post,   NULL },
-    { "/api/update/check",  HTTP_POST, h_update_check,  NULL },
-    { "/api/update/online", HTTP_POST, h_update_online, NULL },
-    { "/api/fs",          HTTP_POST, h_fs_put,       NULL },
-    { "/api/storage",     HTTP_POST, h_storage_put,  NULL },
-    { "/api/reset",       HTTP_POST, h_reset,        NULL },
+    { "/api/ota",         HTTP_POST, h_ota,          ADMIN },
+    { "/api/update",        HTTP_GET,  h_update_get,    ADMIN },
+    { "/api/update",        HTTP_POST, h_update_post,   ADMIN },
+    { "/api/update/check",  HTTP_POST, h_update_check,  ADMIN },
+    { "/api/update/online", HTTP_POST, h_update_online, ADMIN },
+    { "/api/fs",          HTTP_POST, h_fs_put,       ADMIN },
+    { "/api/storage",     HTTP_POST, h_storage_put,  ADMIN },
+    { "/api/reset",       HTTP_POST, h_reset,        ADMIN },
     { "/api/restart",     HTTP_POST, h_restart,      NULL },
     /* Must be last: it matches everything the routes above did not. */
     { "/*",               HTTP_GET,  h_fallback,     NULL },
@@ -3224,19 +3240,23 @@ static const httpd_uri_t routes[] = {
  * forget the login check by accident. */
 typedef struct {
     esp_err_t (*fn)(httpd_req_t *);
+    bool admin;
 } route_impl_t;
 
 static route_impl_t route_impls[N_ROUTES];
 
 static esp_err_t guarded(httpd_req_t *r)
 {
-    if (!web_auth_allow(r)) {
+    const route_impl_t *impl = r->user_ctx;
+    if (!impl) {
+        return ESP_FAIL;
+    }
+    if (!web_auth_allow(r, impl->admin)) {
         /* The 401/429 has already been sent; ESP_OK keeps the server from
          * logging a handler failure for the normal "please log in" case. */
         return ESP_OK;
     }
-    const route_impl_t *impl = r->user_ctx;
-    return impl ? impl->fn(r) : ESP_FAIL;
+    return impl->fn(r);
 }
 
 /* Checked here rather than discovered on the device: exceeding the budget does
@@ -3254,7 +3274,9 @@ _Static_assert(CONFIG_LWIP_MAX_SOCKETS >= HTTPD_CLIENT_SOCKETS + 3,
 /* The server is started once at boot, but setup mode can begin later: when the
  * stored WLAN stays unreachable for a minute, net_prov raises the setup AP
  * alongside the station. Restart the server when that happens so the setup AP
- * speaks HTTP -- a captive portal cannot answer a certificate warning. */
+ * speaks HTTP -- a captive portal cannot answer a certificate warning. Only
+ * runs with HTTPS switched on; otherwise the transport never changes, and a
+ * restart would just drop every connection. */
 static void transport_watch(void *arg)
 {
     (void)arg;
@@ -3356,6 +3378,7 @@ bool httpd_api_start(void)
 
     for (size_t i = 0; i < N_ROUTES; i++) {
         route_impls[i].fn = routes[i].handler;
+        route_impls[i].admin = routes[i].user_ctx == ADMIN;
         httpd_uri_t handler = routes[i];
         handler.handler = guarded;
         handler.user_ctx = &route_impls[i];
@@ -3372,9 +3395,11 @@ bool httpd_api_start(void)
     ESP_LOGI(TAG, "HTTP server listening on port %u (%s), %u routes",
              (unsigned)(tls_server ? 443 : 80), tls_server ? "https" : "http",
              (unsigned)N_ROUTES);
-    if (!transport_watch_started) {
+    /* Changing the HTTPS setting restarts the device, so deciding this once
+     * per boot is enough. */
+    if (sys.https_enabled && !transport_watch_started) {
         transport_watch_started = true;
-        if (xTaskCreate(transport_watch, "web-transport", 10240, NULL, 3, NULL) != pdPASS) {
+        if (xTaskCreate(transport_watch, "web-transport", 6144, NULL, 3, NULL) != pdPASS) {
             transport_watch_started = false;
             ESP_LOGW(TAG, "could not start the setup-mode transport watcher");
         }

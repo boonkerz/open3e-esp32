@@ -24,15 +24,15 @@ static auth_cfg_t cfg;
  * a larger table that this device could not afford anyway. */
 #define AUTH_FAIL_SLOTS   4
 #define AUTH_MAX_FAILS    5
-#define AUTH_FAIL_WINDOW  300000u   /* forget old failures after five minutes */
-#define AUTH_LOCK_MS       60000u
+#define AUTH_FAIL_WINDOW  300000    /* forget old failures after five minutes */
+#define AUTH_LOCK_MS       60000
 
 typedef struct {
     bool     used;
     uint32_t ip;          /* raw network order, comparable only */
     uint8_t  fails;
-    uint32_t last_ms;
-    uint32_t lock_until_ms;
+    int64_t  last_ms;     /* 64 bit: a 32-bit millisecond count wraps after 49 days */
+    int64_t  lock_until_ms;
 } fail_slot_t;
 
 static fail_slot_t fail_slots[AUTH_FAIL_SLOTS];
@@ -212,16 +212,14 @@ static bool peer_is_setup_ap(uint32_t ip_raw)
 
 static fail_slot_t *slot_for(uint32_t ip, bool create)
 {
-    fail_slot_t *oldest = NULL;
+    /* A free slot first, otherwise the one that has been quiet the longest. */
+    fail_slot_t *oldest = &fail_slots[0];
     for (size_t i = 0; i < AUTH_FAIL_SLOTS; i++) {
         fail_slot_t *s = &fail_slots[i];
         if (s->used && s->ip == ip) {
             return s;
         }
-        if (!s->used && !oldest) {
-            oldest = s;
-        }
-        if (s->used && (!oldest || s->last_ms < oldest->last_ms)) {
+        if (oldest->used && (!s->used || s->last_ms < oldest->last_ms)) {
             oldest = s;
         }
     }
@@ -234,9 +232,9 @@ static fail_slot_t *slot_for(uint32_t ip, bool create)
     return oldest;
 }
 
-static uint32_t now_ms(void)
+static int64_t now_ms(void)
 {
-    return (uint32_t)(esp_timer_get_time() / 1000);
+    return esp_timer_get_time() / 1000;
 }
 
 static bool is_api(const httpd_req_t *r)
@@ -297,8 +295,8 @@ void web_auth_init(void)
     }
     ESP_LOGI(TAG, "web login %s", cfg.enabled ? "enabled" : "disabled");
     if (cfg.enabled && !cfg.api_protected) {
-        ESP_LOGW(TAG, "only the interface is protected; /api/* stays open "
-                      "for integrations without credentials");
+        ESP_LOGW(TAG, "the interface and the admin endpoints are protected; the "
+                      "rest of /api/* stays open for integrations without credentials");
     }
 }
 
@@ -312,7 +310,7 @@ void web_auth_get_config(auth_cfg_t *out)
     *out = cfg;
 }
 
-bool web_auth_allow(httpd_req_t *r)
+bool web_auth_allow(httpd_req_t *r, bool admin)
 {
     if (!cfg.enabled) {
         return true;
@@ -324,14 +322,19 @@ bool web_auth_allow(httpd_req_t *r)
     if (net_prov_is_setup_mode() && peer_is_setup_ap(ip)) {
         return true;
     }
-    if (!cfg.api_protected && is_api(r)) {
-        return true;
-    }
-    if (!cfg.api_protected && is_public_asset(r)) {
+    if (!admin && !cfg.api_protected && (is_api(r) || is_public_asset(r))) {
         return true;
     }
 
-    uint32_t now = now_ms();
+    /* No credentials is not a wrong password: every browser sends its first
+     * request without them, and a dashboard may keep polling that way. Such a
+     * request only gets the challenge; it neither counts as a failure nor
+     * learns that the address is locked. */
+    if (httpd_req_get_hdr_value_len(r, "Authorization") == 0) {
+        return deny(r, "401 Unauthorized", "authentication required", NULL);
+    }
+
+    int64_t now = now_ms();
     fail_slot_t *slot = slot_for(ip, false);
     if (slot && slot->lock_until_ms > now) {
         char retry[16];

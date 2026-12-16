@@ -14,7 +14,7 @@ Neustart des Browsers oder ein privates Fenster fragt wieder.
 - Passwort: mindestens 8 Zeichen. Es wird nur als gesalzener SHA-256-Hash
   gespeichert, nie im Klartext.
 - Nach fünf falschen Versuchen von derselben Adresse ist diese für 60 Sekunden
-  gesperrt.
+  gesperrt. Anfragen ganz ohne Zugangsdaten zählen nicht mit.
 
 Der Einrichtungs-Hotspot (`Open3E-Setup-XXXX`) bleibt immer ohne Anmeldung
 erreichbar. Er ist bereits durch sein eigenes WPA2-Passwort geschützt, und ein
@@ -23,27 +23,49 @@ einem vergessenen WLAN-Passwort nicht mehr an das Gerät. Das Passwort des
 Hotspots gehört damit zur Sicherheit des Geräts; es lässt sich beim Einrichten
 ändern.
 
+Erkannt wird der Hotspot am Adressbereich `192.168.4.0/24`. Wer sein Heimnetz
+in genau diesem Bereich betreibt, umgeht die Anmeldung auch von dort aus,
+solange das Gerät im Einrichtungsmodus ist. In diesem Fall besser einen
+anderen Bereich für das Heimnetz wählen.
+
 ### API mitschützen
 
 Die Checkbox **„Auch die API schützen“** entscheidet, was die Anmeldung
 abdeckt:
 
-| Einstellung | Oberfläche | `/api/*` | ioBroker.e3oncan |
-|---|---|---|---|
-| aus | frei | frei | läuft unverändert |
-| an, API-Schutz aus | Passwort | frei | läuft unverändert |
-| an, API-Schutz an | Passwort | Passwort | **bricht** |
+| Einstellung | Oberfläche | Verwaltung | übrige `/api/*` | ioBroker.e3oncan |
+|---|---|---|---|---|
+| aus | frei | frei | frei | läuft unverändert |
+| an, API-Schutz aus | Passwort | Passwort | frei | läuft unverändert |
+| an, API-Schutz an | Passwort | Passwort | Passwort | **bricht** |
 
-Der letzte Fall ist der einzige, der wirklich schützt: ioBroker.e3oncan ruft
+**Verwaltung** sind die Endpunkte, über die sich die Anmeldung aushebeln
+ließe. Sie verlangen das Passwort, sobald die Anmeldung aktiv ist, unabhängig
+von der Checkbox:
+
+- `/api/export` und `/api/import` (Sicherung samt Zugangsdaten)
+- `/api/ota`, `/api/update` (mit `/check` und `/online`), `/api/fs` und
+  `/api/storage` (Firmware und Dateien)
+- `/api/reset`
+- `POST /api/wifi` und `/api/wifi/forget`
+- der Block `security` in `PUT /api/settings`
+
+ioBroker.e3oncan braucht keinen davon. Eigene Skripte, die zum Beispiel
+regelmäßig `/api/export` sichern, müssen Zugangsdaten mitschicken
+(`curl -u admin:…`).
+
+Nur der letzte Fall schützt auch die Daten: ioBroker.e3oncan ruft
 die REST-API mit `fetch()` auf und kann heute keine Zugangsdaten senden — weder
 als `Authorization`-Header noch als Zugangsdaten in der URL. Wer die API
 schützt, muss den Adapter also außen vor lassen oder einen Reverse-Proxy
 davonstellen, der die Anmeldung übernimmt.
 
-**API-Schutz aus ist kein Schutz der API.** Wer `/api/rawwrite`,
-`/api/settings` oder `/api/reset` kennt, kann das Gerät ohne Passwort steuern.
-Die Anmeldung schützt in diesem Fall nur die Oberfläche. Das ist der Preis
-dafür, dass eine bestehende ioBroker-Installation unverändert weiterläuft.
+**API-Schutz aus lässt das Steuern offen.** Wer `/api/write`,
+`/api/rawwrite` oder die übrigen Teile von `/api/settings` (etwa MQTT und die
+Schreibfreigabe) kennt, kann ohne Passwort Werte lesen, schreiben und diese
+Einstellungen ändern. Die Anmeldung schützt in diesem Fall die Oberfläche und
+die Verwaltung. Das ist der Preis dafür, dass eine bestehende
+ioBroker-Installation unverändert weiterläuft.
 
 Die beiden Anlagenbilder `/plant.svg` und `/plant_live.svg` bleiben im Modus
 „API-Schutz aus“ ohne Anmeldung lesbar, damit eine Home-Assistant-Karte sie
@@ -67,16 +89,16 @@ mehr im Klartext über das Netz.
   selbstsignierten Zertifikat nicht. Mit HTTPS läuft der Adapter daher nicht
   ohne Anpassung. Wer beides braucht, lässt HTTPS aus.
 - Der Online-Update-Abruf des Geräts ist davon nicht betroffen; er geht nach
-  wie vor als Client über HTTP nach außen.
+  wie vor als Client über HTTPS nach außen und prüft den Server gegen das
+  mitgelieferte Zertifikats-Bundle.
 
 ### Einrichtungs- und Fallback-Hotspot
 
 Solange das Gerät im Einrichtungmodus ist, bedient es die Oberfläche bewusst
-über HTTP auf `192.168.4.1`, damit das Captive Portal funktioniert. Bricht
-später das WLAN weg und das Gerät spannt den Hotspot zusätzlich auf, bleibt
-der laufende HTTPS-Server aktiv: Die Einrichtungsseite ist dann nur unter
-`https://192.168.4.1` mit Zertifikatswarnung erreichbar, das Captive Portal
-erscheint nicht automatisch.
+über HTTP auf `192.168.4.1`, damit das Captive Portal funktioniert. Das gilt
+auch, wenn das WLAN nicht erreichbar ist und das Gerät den Hotspot zusätzlich
+aufspannt: Der Webserver wechselt dann auf HTTP und kehrt zu HTTPS zurück,
+sobald die WLAN-Verbindung wieder steht.
 
 ## Sicherung und Wiederherstellung
 
