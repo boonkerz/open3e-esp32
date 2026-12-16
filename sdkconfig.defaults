@@ -82,6 +82,10 @@ CONFIG_MBEDTLS_X509_CREATE_C=y
 CONFIG_MBEDTLS_X509_CRT_WRITE_C=y
 CONFIG_MBEDTLS_PK_WRITE_C=y
 CONFIG_MBEDTLS_PEM_WRITE_C=y
+# TLS buffers go to PSRAM. One connection takes over 20 KiB for its records
+# alone; from internal RAM, the IDF default, the browser's kept-alive
+# connections used it up and the next client had its handshake reset.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 # WireGuard adds a raw lwIP netif whose state is its own device pointer.
 # ESP-IDF's extended netif callback only stores the esp_netif pointer in
