@@ -11,8 +11,45 @@ bis dahin auf der Flash-Seite lag.
 
 ## Unveröffentlicht
 
+## 0.6.0 — 2026-12-19
+
+Mehr Werte im Schema und in Home Assistant: COP und Jahresarbeitszahl an
+Wärmepumpen, Gasverbrauch und Wirkungsgrad an Gasthermen, 1-Wire-Fühler an
+den freien Pins und eine englische Oberfläche. Die Datenpunkte stammen jetzt
+aus open3e 0.9.0. Das Update läuft wie gewohnt über *Einstellungen → Wartung
+→ Update*; wer die Karte für Home Assistant nutzt, erzeugt sie danach einmal
+neu.
+
+Auf Hardware geprüft an einer Vitocal 250-A mit Vitocharge VX3; der
+Wirkungsgrad an einer Vitodens 300-W (Dreman65), 1-Wire mit zwei DS18B20
+(textlastig).
+
 ### Hinzugefügt
 
+- **COP, Jahresarbeitszahl und Gasverbrauch im Schema.** Der Reiter
+  „Anlage" zeigt an Wärmepumpen „COP jetzt" (Wärme 2494 durch elektrische
+  Leistung 2486, nur solange der Verdichter läuft) und die
+  Jahresarbeitszahl (2625), an Gasthermen den Verbrauch von heute (544 plus
+  545). Das Gateway rechnet den COP auch selbst, veröffentlicht ihn auf
+  `<Basis>/COP` und meldet ihn als Sensor bei Home Assistant an.
+- **Wirkungsgrad von Gas-Brennwertgeräten.** Aus Volumenstrom, Vor- und
+  Rücklauf und Brennerleistung (1043, 268, 1190), nur im Heizbetrieb, erst
+  fünf Minuten nach dem Umschalten und über fünf Minuten gemittelt. Im
+  Schema unter dem Kessel, auf `<Basis>/Efficiency` und als HA-Sensor; nur
+  bei Geräten mit Volumenstromsensor. Idee und Test: Dreman65 (#30).
+- **1-Wire-Temperaturfühler an GPIO1/GPIO2.** Dritte Betriebsart neben
+  Eingang und Ausgang: bis zu acht DS18B20 je Pin, Intervall einstellbar,
+  Werte auf `<Basis>/temperature/<Name>` und als HA-Sensoren.
+  Angeregt und getestet von textlastig (#27).
+- **Home Assistant: ein Gerät je Steuergerät** (Einstellung, Standard aus).
+  Jedes Steuergerät wird ein eigenes HA-Gerät, benannt nach seinem Namen im
+  Reiter System; die Entitäten behalten ihre IDs.
+- **Home Assistant: feste Entitäts-IDs.** Neue Entitäten bekommen ihre ID
+  aus Basis-Topic und Name, unabhängig davon, wie das Gerät in HA heißt
+  oder welchem Bereich es zugeordnet ist. Bestehende Entitäten behalten
+  ihre ID (#27).
+- **Texte schreiben.** Textfelder wie die Heizkreisnamen (627–634) lassen
+  sich jetzt beschreiben, wie in open3e 0.9.0.
 - **Englische Oberfläche.** Oben rechts gibt es eine Sprachauswahl DE/EN;
   ohne Auswahl richtet sich die Seite nach der Browsersprache. Übersetzt ist
   die Weboberfläche samt Anlagenschema. Was die Firmware selbst erzeugt
@@ -21,6 +58,25 @@ bis dahin auf der Flash-Seite lag.
   Angeregt von titoum-be (#35).
 
 ### Behoben
+
+- **`{device}` im Topic-Format blieb in der HA-Anmeldung leer.** Das
+  `state_topic` zeigte auf `<Basis>//<Name>`, die Entitäten blieben
+  `unknown` (fhtvt6c7gz-crypto, #37).
+- **Durchfluss fehlte in Home Assistant.** HA verwirft `l/h` beim
+  Durchfluss; das Gateway meldet ihn jetzt als `L/h` an (#38).
+- **Ohne gespeicherte Datenpunkt-Auswahl meldete das Gateway nichts bei
+  Home Assistant an**, auch keine Kontakte, Ausgänge oder Fühler
+  (textlastig, #27).
+- **Netzladen und Speicher-Betriebsart erschienen auch ohne
+  Batteriespeicher** in Home Assistant (#27).
+- **Online-Update blieb bei „verbindet sich" stehen**, wenn das Gerät
+  schneller neu startete, als die Seite es bemerkte (FreestyleMoth, #33).
+- **Scan verlor Datenpunkte langsamer Geräte.** Was in 200 ms nicht
+  antwortet, wird nach jedem Gerät noch einmal mit 1000 ms gefragt; an
+  einer Außeneinheit kamen so 27 Datenpunkte dazu (homesteffen, #22).
+- **Heizkreisnamen mit Datenmüll.** Texte enden jetzt am ersten NUL,
+  dahinter standen bei einer Vitocal 250-A Reste früherer Antworten.
+
 
 - **„homeassistant"-Zweig im Broker, ohne dass etwas angemeldet war.** Beim
   Speichern der Auswahl, beim Abschalten von Discovery und bei jedem
@@ -51,6 +107,22 @@ bis dahin auf der Flash-Seite lag.
 
 ### Geändert
 
+- **Datenpunkt-Datenbank auf open3e 0.9.0** (vorher Stand 14.10.): fünf
+  neue Datenpunkte, 131 geänderte, darunter Drehzahlen in 2369, Int32 bei
+  Starts und Stunden in 2370, `Release` in 2540 und der Anodenstrom 3170.
+  Kein Datenpunkt ist umbenannt; Unterfelder einzelner Datenpunkte heißen
+  teils anders. DID 1238 kommt jetzt als Liste statt als Hex-Zeichenkette.
+- **Bus Guard wartet nur noch bei Verkehr mit demselben Gerät.** Bisher
+  bremste jeder fremde Frame, am internen Bus also fast immer Viessmanns
+  Dienst 0x77. Die Sperre bei kritischen Diensten gilt weiter für den
+  ganzen Bus (MyHomeMyData, open3e #393).
+- **Schnelleres Laden über langsame Verbindungen.** Die Namensliste geht in
+  großen Blöcken raus, Dateien und Namensliste haben ein ETag; beim
+  erneuten Laden kommen nur noch wenige hundert Bytes (NerdyProjects, #17).
+- **Wärmepumpenschema überarbeitet.** Umschaltventil mit eigenen Zweigen
+  für Heizkreis und Warmwasser (0–100 %), Vorlauf, Druck und Durchfluss vor
+  dem Ventil, Heizstab in der Vorlaufleitung, Zirkulation entflochten
+  (Dreman65, FreestyleMoth). Wer die HA-Karte nutzt, erzeugt sie einmal neu.
 - **Dokumentation als eigene Seite.** Die Anleitung steht jetzt, in Kapitel
   geteilt und mit Suche, unter <https://esp32can.thomas-peterson.de/doku/>;
   die Kapitel liegen als Markdown unter `docs/`. Die README ist auf eine
@@ -87,10 +159,10 @@ bis dahin auf der Flash-Seite lag.
   der Reiter „Anlage" bisher gelaufen ist, mit Beispielbildern aus
   eingereichten Daten, den bekannten Schwächen je Modell und der Anleitung,
   wie man die eigene Anlage meldet.
-- **Reiter „Anlage": Verdichter, Pumpe und Umschaltventil zuerst.** Der
-  Reiter liest einen Datenpunkt je Sekunde; das Umschaltventil stand am
-  Ende der Liste und zeigte nach dem Öffnen gut 20 Sekunden lang nur
-  einen Strich.
+- **Reiter „Anlage": alle Werte gebündelt alle fünf Sekunden.** Statt
+  eines Datenpunkts je Sekunde liest der Reiter je Steuergerät alle Werte
+  auf einmal; das Bild zeigt einen Zeitpunkt, und das Umschaltventil steht
+  nicht mehr 20 Sekunden lang auf einem Strich (NerdyProjects, #22).
 
 ## 0.5.0 — 2026-11-23
 
