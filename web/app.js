@@ -2791,7 +2791,15 @@ function derivePlant() {
      150-A, where every entry matched a datapoint the scan had found. */
   const actors = [];
   const raw1238 = plantVal("indoor", 1238);
-  if (typeof raw1238 === "string" && raw1238.length >= 2) {
+  if (raw1238 && Array.isArray(raw1238.Components)) {
+    /* Since open3e 0.9.0 the database decodes it as a list:
+       {Count, Components: [{Did}, ...]}. Older firmware and saved profiles
+       still hold the raw hex string handled below. */
+    for (const c of raw1238.Components) {
+      const did = Number(c && c.Did);
+      if (did) actors.push(did);
+    }
+  } else if (typeof raw1238 === "string" && raw1238.length >= 2) {
     const n = parseInt(raw1238.slice(0, 2), 16);
     for (let i = 0; i < n && 6 + 4 * i <= raw1238.length; i++) {
       const lo = parseInt(raw1238.slice(2 + 4 * i, 4 + 4 * i), 16);

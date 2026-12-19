@@ -908,6 +908,25 @@ static bool encode_node(const o3e_node_t *n, const cJSON *v,
         return true;
     }
 
+    case O3E_K_UTF8: {
+        /* Like open3e since 0.9.0: the text, then NULs up to the field
+         * length. Longer text is refused rather than cut off. */
+        if (!cJSON_IsString(v)) {
+            ENC_FAIL("%s: expected a text", n->id ? n->id : "?");
+        }
+        size_t len = strlen(v->valuestring);
+        if (len > n->len) {
+            ENC_FAIL("%s: text is too long: %u bytes, maximum is %u",
+                     n->id ? n->id : "?", (unsigned)len, (unsigned)n->len);
+        }
+        if (out_sz < n->len) {
+            ENC_FAIL("%s: output buffer too small", n->id ? n->id : "?");
+        }
+        memcpy(out, v->valuestring, len);
+        memset(out + len, 0, n->len - len);
+        return true;
+    }
+
     case O3E_K_BOOL:
         if (cJSON_IsBool(v)) {
             out[0] = cJSON_IsTrue(v) ? 1 : 0;
