@@ -21,6 +21,7 @@
 #include "o3e_codec.h"
 #include "o3e_db.h"
 #include "o3e_json.h"
+#include "poller.h"
 
 static const char *TAG = "ha";
 
@@ -1023,8 +1024,12 @@ static void ha_disco_walk_selection(bool clear)
         }
         ecu_device_prepare(&cfg, dev_id, sys, ecu);
 
+        /* Same device name the poller puts into {device}; an empty one left
+         * the state topic pointing nowhere (#37). */
+        char device[48];
+        poller_device_name(ecu, device, sizeof(device));
         char state_topic[256];
-        mqtt_pub_topic(state_topic, sizeof(state_topic), ecu, did, node->id, "",
+        mqtt_pub_topic(state_topic, sizeof(state_topic), ecu, did, node->id, device,
                        sel_str(it, "topic"));
 
         char path[192] = "";

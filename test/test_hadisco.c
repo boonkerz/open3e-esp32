@@ -73,15 +73,26 @@ bool mqtt_pub_raw(const char *topic, const char *payload, bool retain)
     return true;
 }
 
-/* Same expansion the firmware does; only {didName} is exercised here. */
+/* Same expansion the firmware does for {didName} and {device}/{didName}. */
 void mqtt_pub_topic(char *out, size_t out_sz, uint16_t ecu, uint16_t did,
                     const char *did_name, const char *device,
                     const char *suffix_override)
 {
-    (void)ecu; (void)did; (void)device;
-    snprintf(out, out_sz, "%s/%s", g_cfg.base_topic,
-             (suffix_override && suffix_override[0]) ? suffix_override
-                                                     : (did_name ? did_name : ""));
+    (void)ecu; (void)did;
+    if (suffix_override && suffix_override[0]) {
+        snprintf(out, out_sz, "%s/%s", g_cfg.base_topic, suffix_override);
+    } else if (strcmp(g_cfg.format, "{device}/{didName}") == 0) {
+        snprintf(out, out_sz, "%s/%s/%s", g_cfg.base_topic, device ? device : "",
+                 did_name ? did_name : "");
+    } else {
+        snprintf(out, out_sz, "%s/%s", g_cfg.base_topic, did_name ? did_name : "");
+    }
+}
+
+/* The device name the poller would use for {device}. */
+void poller_device_name(uint16_t ecu, char *out, size_t out_sz)
+{
+    snprintf(out, out_sz, "Dev_%03X", ecu);
 }
 
 /* The scan result, NULL until a test sets one: no system.json. */
@@ -294,6 +305,27 @@ int main(int argc, char **argv)
            cJSON_IsString(st) ? st->valuestring : "(none)");
         cJSON_Delete(j);
     }
+    /* {device} in the topic format: the state topic must carry the same
+     * device name the poller publishes under, not an empty segment (#37). */
+    reset(points, "open3e-vent/cmnd", "flat");
+    snprintf(g_cfg.format, sizeof(g_cfg.format), "{device}/{didName}");
+    ha_disco_publish_all();
+    m = find("homeassistant/sensor/open3e_112233/680_327_Error/config");
+    if (m) {
+        cJSON *j = cJSON_Parse(m->payload);
+        const cJSON *st = j ? cJSON_GetObjectItem(j, "state_topic") : NULL;
+        ok("{device} in the format is filled in the state topic",
+           cJSON_IsString(st)
+             && strcmp(st->valuestring,
+                       "open3e-vent/Dev_680/OutdoorAirTemperatureSensor/Error/Text") == 0,
+           cJSON_IsString(st) ? st->valuestring : "(none)");
+        cJSON_Delete(j);
+    } else {
+        ok("{device} in the format is filled in the state topic", false, "not announced");
+    }
+    reset(points, "open3e-vent/cmnd", "flat");
+    ha_disco_publish_all();
+
     /* The entity id is fixed from the base topic and the name, so renaming
      * the device or giving it an area in Home Assistant no longer changes
      * the id of datapoints added later (#27). */
