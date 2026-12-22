@@ -12,6 +12,7 @@
 #include <stddef.h>
 
 #include "app_config.h"
+#include "cJSON.h"
 #include "esp_http_server.h"
 
 /* Load the stored settings into RAM. Called once before the server starts. */
@@ -33,6 +34,12 @@ void web_auth_get_config(auth_cfg_t *out);
  * secrets or replace the firmware. It needs the login whenever one is set,
  * even while the rest of the REST API is left open. */
 bool web_auth_allow(httpd_req_t *r, bool admin);
+
+/* Whether a PUT /api/settings body is the one call an integration makes
+ * without credentials: exactly {"system": {"rawCanIds": "<string>"}}, which is
+ * how ioBroker.e3oncan tells the gateway which CAN IDs to relay. Every other
+ * settings change is an admin request. */
+bool web_auth_is_integration_settings(const cJSON *body);
 
 /* Hash a new password into `cfg` and generate a fresh salt. Empty passwords
  * and ones outside 8..64 characters are refused with a message in `err`. */

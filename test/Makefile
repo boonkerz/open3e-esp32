@@ -68,7 +68,7 @@ mqtt-cmnd: build/test_mqtt_cmnd
 	./build/test_mqtt_cmnd
 
 build/test_webauth: build test_webauth.c ../main/web_auth.c
-	$(CC) $(CFLAGS) -I stubs -I ../main -o $@ test_webauth.c ../main/web_auth.c
+	$(CC) $(CFLAGS) -I stubs -I ../main -o $@ test_webauth.c ../main/web_auth.c $(LDLIBS)
 
 webauth: build/test_webauth
 	./build/test_webauth

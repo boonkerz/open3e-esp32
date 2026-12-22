@@ -1,5 +1,6 @@
 #include "collect_parse.h"
 
+#include <ctype.h>
 #include <string.h>
 
 /* Complete the message in progress, if it is complete. */
@@ -109,4 +110,38 @@ bool collect_feed(collect_asm_t *st, const uint8_t *d, uint8_t dlc,
      * four of them fit beside the header, so the rest arrives in the next
      * frame -- segmented, but without the 0xB0 length byte. */
     return begin(st, d, dlc, did, (uint16_t)(type - 0xB0), 4, out, abandoned);
+}
+
+bool collect_ids_valid(const char *text)
+{
+    const char *p = text;
+    while (*p) {
+        while (*p == ' ' || *p == ',') {
+            p++;
+        }
+        if (!*p) {
+            break;
+        }
+        /* Decimal or 0x-hex only. strtol's base 0 would also read a leading
+         * 0 as octal, which nobody means in a CAN ID. */
+        unsigned long v = 0;
+        int digits = 0;
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+            p += 2;
+            for (; isxdigit((unsigned char)*p) && digits < 4; p++, digits++) {
+                v = v * 16 + (unsigned long)(isdigit((unsigned char)*p)
+                                             ? *p - '0'
+                                             : (tolower((unsigned char)*p) - 'a' + 10));
+            }
+        } else {
+            for (; isdigit((unsigned char)*p) && digits < 5; p++, digits++) {
+                v = v * 10 + (unsigned long)(*p - '0');
+            }
+        }
+        if (digits == 0 || v == 0 || v > 0x7FF ||
+            (*p && *p != ',' && *p != ' ')) {
+            return false;
+        }
+    }
+    return true;
 }

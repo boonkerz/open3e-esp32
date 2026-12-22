@@ -48,9 +48,16 @@ von der Checkbox:
   `/api/storage` (Firmware und Dateien)
 - `/api/reset`
 - `POST /api/wifi` und `/api/wifi/forget`
-- der Block `security` in `PUT /api/settings`
+- `PUT /api/settings`, also MQTT, WireGuard, Schreibfreigabe, Anmeldung und
+  alles Übrige auf der Einstellungsseite
+- `POST /api/restart`
 
-ioBroker.e3oncan braucht keinen davon. Eigene Skripte, die zum Beispiel
+Einzige Ausnahme ist der Aufruf, mit dem ioBroker.e3oncan beim Start die
+weiterzuleitenden CAN-IDs setzt: `PUT /api/settings` mit genau
+`{"system": {"rawCanIds": "…"}}`. Er bleibt ohne Anmeldung möglich, nimmt aber
+nur eine Liste von CAN-IDs an (`0x451,0x441`, Werte 1 bis `0x7FF`).
+
+Sonst braucht ioBroker.e3oncan keinen dieser Endpunkte. Eigene Skripte, die zum Beispiel
 regelmäßig `/api/export` sichern, müssen Zugangsdaten mitschicken
 (`curl -u admin:…`).
 
@@ -60,10 +67,10 @@ als `Authorization`-Header noch als Zugangsdaten in der URL. Wer die API
 schützt, muss den Adapter also außen vor lassen oder einen Reverse-Proxy
 davonstellen, der die Anmeldung übernimmt.
 
-**API-Schutz aus lässt das Steuern offen.** Wer `/api/write`,
-`/api/rawwrite` oder die übrigen Teile von `/api/settings` (etwa MQTT und die
-Schreibfreigabe) kennt, kann ohne Passwort Werte lesen, schreiben und diese
-Einstellungen ändern. Die Anmeldung schützt in diesem Fall die Oberfläche und
+**API-Schutz aus lässt das Steuern offen.** Wer `/api/write` oder
+`/api/rawwrite` kennt, kann ohne Passwort Werte lesen und, sofern die
+Schreibfreigabe eingeschaltet ist, auf die Anlage schreiben. Einschalten lässt
+sich die Schreibfreigabe nur mit Passwort. Die Anmeldung schützt in diesem Fall die Oberfläche und
 die Verwaltung. Das ist der Preis dafür, dass eine bestehende
 ioBroker-Installation unverändert weiterläuft.
 

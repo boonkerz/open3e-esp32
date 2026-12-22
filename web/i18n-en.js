@@ -492,7 +492,7 @@ const I18N_EN = {
  "nur Wertänderungen": "value changes only",
  "oder Datei <span class=\"mono\">open3e-update.bin</span>": "or file <span class=\"mono\">open3e-update.bin</span>",
  "offen seit {1}": "open for {1}",
- "Ohne API-Schutz bleibt ioBroker.e3oncan ohne Zugangsdaten lauffähig. Wer die API kennt, kann dann aber ohne Passwort Werte lesen und schreiben — die Anmeldung schützt in diesem Fall nur die Oberfläche und die Verwaltung (Sicherung, Update, Zurücksetzen, WLAN).": "Without API protection, ioBroker.e3oncan keeps working without credentials. However, anyone who knows the API can then read and write values without a password — in that case the login only protects the interface and the administration (backup, update, reset, Wi-Fi).",
+ "Ohne API-Schutz bleibt ioBroker.e3oncan ohne Zugangsdaten lauffähig. Wer die API kennt, kann dann aber ohne Passwort Werte lesen und schreiben — die Anmeldung schützt in diesem Fall nur die Oberfläche und die Verwaltung (Einstellungen, Sicherung, Update, Zurücksetzen, WLAN).": "Without API protection, ioBroker.e3oncan keeps working without credentials. However, anyone who knows the API can then read and write values without a password — in that case the login only protects the interface and the administration (settings, backup, update, reset, Wi-Fi).",
  "open3e Gateway": "open3e Gateway",
  "open3e Gateway — Einrichtung": "open3e Gateway — Setup",
  "open3e-Datenbank": "open3e database",

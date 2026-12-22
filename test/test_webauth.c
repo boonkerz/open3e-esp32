@@ -175,6 +175,30 @@ int main(void)
     g_setup = false;
     check("192.168.4.x outside setup mode", ask("192.168.4.2", "/", false, NULL) == 401);
 
+    /* PUT /api/settings: only ioBroker's one call stays open. */
+    static const struct { const char *body; bool open; } puts[] = {
+        { "{\"system\": {\"rawCanIds\": \"0x250,0x569\"}}", true },
+        { "{\"system\": {\"rawCanIds\": \"\"}}", true },
+        { "{\"system\": {\"rawCanIds\": 592}}", false },
+        { "{\"system\": {\"rawCanIds\": \"0x250\", \"writeEnabled\": true}}", false },
+        { "{\"system\": {\"rawCanIds\": \"0x250\"}, \"mqtt\": {\"host\": \"x\"}}", false },
+        { "{\"system\": {\"RAWCANIDS\": \"0x250\"}}", false },
+        { "{\"system\": {\"rawCanIds\": \"0x250\"}, \"system\": {\"writeEnabled\": true}}", false },
+        { "{\"mqtt\": {\"host\": \"evil\"}}", false },
+        { "{\"security\": {\"authEnabled\": false}}", false },
+        { "{}", false },
+        { "[]", false },
+    };
+    for (size_t i = 0; i < sizeof(puts) / sizeof(puts[0]); i++) {
+        cJSON *j = cJSON_Parse(puts[i].body);
+        bool open = web_auth_is_integration_settings(j);
+        if (open != puts[i].open) {
+            printf("  settings body: %s\n", puts[i].body);
+        }
+        check("settings body classified", open == puts[i].open);
+        cJSON_Delete(j);
+    }
+
     printf("web login: %d checks, %d failed\n", count, fail);
     return fail ? 1 : 0;
 }

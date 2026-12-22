@@ -310,6 +310,23 @@ void web_auth_get_config(auth_cfg_t *out)
     *out = cfg;
 }
 
+/* The only item of `obj`, if it has exactly one, under exactly this name.
+ * cJSON_GetObjectItem() ignores case; the handler does too, so a second
+ * spelling of the same key must not slip past this check either. */
+static const cJSON *only_item(const cJSON *obj, const char *name)
+{
+    if (!cJSON_IsObject(obj) || !obj->child || obj->child->next ||
+        !obj->child->string || strcmp(obj->child->string, name) != 0) {
+        return NULL;
+    }
+    return obj->child;
+}
+
+bool web_auth_is_integration_settings(const cJSON *body)
+{
+    return cJSON_IsString(only_item(only_item(body, "system"), "rawCanIds"));
+}
+
 bool web_auth_allow(httpd_req_t *r, bool admin)
 {
     if (!cfg.enabled) {

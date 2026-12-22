@@ -22,7 +22,7 @@ bis dahin auf der Flash-Seite lag.
 - **Optionale Anmeldung und HTTPS für die Weboberfläche.** Unter
   *Einstellungen → Sicherheit* lässt sich eine HTTP-Basic-Anmeldung
   einschalten, wahlweise nur für Oberfläche und Verwaltung (Sicherung, Update,
-  Zurücksetzen, WLAN, Sicherheitseinstellungen) oder für die ganze `/api/*`.
+  Zurücksetzen, WLAN, Einstellungen, Neustart) oder für die ganze `/api/*`.
   Ohne API-Schutz läuft ioBroker.e3oncan unverändert weiter; mit API-Schutz
   antwortet die REST-Schnittstelle ohne Zugangsdaten mit `401`. Das Passwort
   liegt nur als gesalzener SHA-256-Hash im NVS. Unabhängig davon kann das

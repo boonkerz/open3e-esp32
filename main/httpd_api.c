@@ -25,6 +25,7 @@
 #include "can_port.h"
 #include "cantrace.h"
 #include "collect.h"
+#include "collect_parse.h"
 #include "contact.h"
 #include "crashlog.h"
 #include "derived.h"
@@ -2512,9 +2513,12 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     if (!j) {
         return send_err(r, 400, "not valid JSON");
     }
-    /* Before anything is applied: without this, switching the login off would
-     * itself need no login while the API is left open. */
-    if (cJSON_GetObjectItem(j, "security") && !web_auth_allow(r, true)) {
+    /* An admin request, checked before anything is applied: MQTT host,
+     * WireGuard endpoint, write access and the login itself are all here, and
+     * a changed MQTT host keeps the stored password. The one exception is the
+     * call ioBroker.e3oncan makes without credentials, which only sets the
+     * CAN IDs it wants relayed. */
+    if (!web_auth_is_integration_settings(j) && !web_auth_allow(r, true)) {
         cJSON_Delete(j);
         return ESP_OK;
     }
@@ -2616,6 +2620,16 @@ static esp_err_t h_settings_put(httpd_req_t *r)
         copy_str(js, "collectCanIds", sys.collect_canids, sizeof(sys.collect_canids));
         char raw_ids_was[CFG_RAW_IDS_MAX];
         snprintf(raw_ids_was, sizeof(raw_ids_was), "%s", sys.raw_canids);
+        const cJSON *raw = cJSON_GetObjectItem(js, "rawCanIds");
+        if (cJSON_IsString(raw) && strcmp(raw->valuestring, sys.raw_canids) != 0 &&
+            (strlen(raw->valuestring) >= sizeof(sys.raw_canids) ||
+             !collect_ids_valid(raw->valuestring))) {
+            /* Only a changed value is checked: an older stored list that does
+             * not pass must not block saving the rest of the page. */
+            cJSON_Delete(j);
+            return send_err(r, 400, "rawCanIds must be a comma-separated list "
+                                    "of CAN IDs (1..0x7FF)");
+        }
         copy_str(js, "rawCanIds", sys.raw_canids, sizeof(sys.raw_canids));
         copy_str(js, "tz", sys.tz, sizeof(sys.tz));
         uint16_t sp_was = sys.can_sample_permill;
@@ -3171,8 +3185,9 @@ static esp_err_t h_fallback(httpd_req_t *r)
  * whenever one is set -- also while the rest of the API is left open. The
  * Wi-Fi ones belong here because the setup AP has no login: forgetting the
  * WLAN brings that AP up, and unless somebody changed it, its password is the
- * default everyone can look up. The "security" block of PUT /api/settings is
- * checked in its handler. */
+ * default everyone can look up. PUT /api/settings is one too, checked in its
+ * handler because of the single call ioBroker.e3oncan makes without
+ * credentials (see web_auth_is_integration_settings()). */
 #define ADMIN ((void *)1)
 
 static const httpd_uri_t routes[] = {
@@ -3228,7 +3243,7 @@ static const httpd_uri_t routes[] = {
     { "/api/fs",          HTTP_POST, h_fs_put,       ADMIN },
     { "/api/storage",     HTTP_POST, h_storage_put,  ADMIN },
     { "/api/reset",       HTTP_POST, h_reset,        ADMIN },
-    { "/api/restart",     HTTP_POST, h_restart,      NULL },
+    { "/api/restart",     HTTP_POST, h_restart,      ADMIN },
     /* Must be last: it matches everything the routes above did not. */
     { "/*",               HTTP_GET,  h_fallback,     NULL },
 };
