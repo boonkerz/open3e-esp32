@@ -11,6 +11,22 @@ bis dahin auf der Flash-Seite lag.
 
 ## Unveröffentlicht
 
+### Hinzugefügt
+
+- **Optionale Anmeldung und HTTPS für die Weboberfläche.** Unter
+  *Einstellungen → Sicherheit* lässt sich eine HTTP-Basic-Anmeldung
+  einschalten, wahlweise nur für Oberfläche und Verwaltung (Sicherung, Update,
+  Zurücksetzen, WLAN, Einstellungen, Neustart) oder für die ganze `/api/*`.
+  Ohne API-Schutz läuft ioBroker.e3oncan unverändert weiter; mit API-Schutz
+  antwortet die REST-Schnittstelle ohne Zugangsdaten mit `401`. Das Passwort
+  liegt nur als gesalzener SHA-256-Hash im NVS. Unabhängig davon kann das
+  Gerät auf HTTPS umschalten (Port 443, selbstsigniertes Zertifikat, pro Gerät
+  erzeugt). Beides ist standardmäßig aus. Von nest000 (#34),
+  siehe `docs/sicherheit.md`.
+- **Pufferspeicher ohne eigenen Fühler.** Die Anlagenerkennung findet ihn an
+  der Puffer-Hysterese (DID 1593), die das Steuergerät ohne Puffer ablehnt; das
+  Schema zeigt ihn dann ohne Temperatur (Xtra123, #36).
+
 ## 0.6.0 — 2026-12-19
 
 Mehr Werte im Schema und in Home Assistant: COP und Jahresarbeitszahl an
@@ -56,15 +72,6 @@ Wirkungsgrad an einer Vitodens 300-W (Dreman65), 1-Wire mit zwei DS18B20
   (Namen der Home-Assistant-Entitäten, MQTT-Meldungen, das Bild auf
   `<Basis>/plant/live`, Fehlermeldungen der API), bleibt vorerst deutsch.
   Angeregt von titoum-be (#35).
-- **Optionale Anmeldung und HTTPS für die Weboberfläche.** Unter
-  *Einstellungen → Sicherheit* lässt sich eine HTTP-Basic-Anmeldung
-  einschalten, wahlweise nur für Oberfläche und Verwaltung (Sicherung, Update,
-  Zurücksetzen, WLAN, Einstellungen, Neustart) oder für die ganze `/api/*`.
-  Ohne API-Schutz läuft ioBroker.e3oncan unverändert weiter; mit API-Schutz
-  antwortet die REST-Schnittstelle ohne Zugangsdaten mit `401`. Das Passwort
-  liegt nur als gesalzener SHA-256-Hash im NVS. Unabhängig davon kann das
-  Gerät auf HTTPS umschalten (Port 443, selbstsigniertes Zertifikat, pro Gerät
-  erzeugt). Beides ist standardmäßig aus.
 
 ### Behoben
 

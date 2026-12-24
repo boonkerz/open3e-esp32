@@ -367,6 +367,7 @@ const I18N_EN = {
  "IP-Adresse": "IP address",
  "ja": "yes",
  "ja (DID {1})": "yes (DID {1})",
+ "ja, ohne Fühler (DID {1})": "yes, without sensor (DID {1})",
  "JAZ dieses Jahr": "SPF this year",
  "JAZ Kühlen": "SPF cooling",
  "Jeder Knopf löscht genau eine Sache. Das WLAN bleibt bei allen erhalten — sonst wäre das Gerät nach dem Zurücksetzen nicht mehr erreichbar.": "Each button deletes exactly one thing. Wi-Fi is kept in every case — otherwise the device would no longer be reachable after the reset.",
