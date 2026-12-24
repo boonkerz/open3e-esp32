@@ -486,6 +486,53 @@ int main(int argc, char **argv)
        m != NULL && m->payload[0] == '\0',
        m ? (m->payload[0] ? m->payload : "(empty)") : "(never published)");
 
+    /* --- DHW on/off (531): the select sends Mode along with State (#40) --- */
+    reset("[{\"ecu\":1664,\"did\":531,\"len\":2,\"enabled\":true,\"interval\":60,"
+          "\"mode\":\"flat\",\"topic\":\"\",\"ha\":true}]", "open3e-vent/cmnd", "flat");
+    ha_disco_publish_all();
+    m = find("homeassistant/select/open3e_112233/680_531_State_set/config");
+    ok("531 State is a select", m != NULL, NULL);
+    if (m) {
+        cJSON *j = cJSON_Parse(m->payload);
+        const cJSON *tp = j ? cJSON_GetObjectItem(j, "command_template") : NULL;
+        ok("531 command_template present", cJSON_IsString(tp), m->payload);
+        if (cJSON_IsString(tp)) {
+            /* Render as Home Assistant would, for both an off and an on choice. */
+            static const struct { const char *opt; int mode; } cases[] = {
+                { "Off", 0 }, { "Hot water", 1 },
+            };
+            for (size_t k = 0; k < 2; k++) {
+                char filled[512], *w = filled;
+                const char *mexpr = "{{ 0 if value == 'Off' else 1 }}";
+                for (const char *p = tp->valuestring; *p && w < filled + sizeof(filled) - 16; ) {
+                    if (strncmp(p, "{{ value }}", 11) == 0) {
+                        w += snprintf(w, 16, "%s", cases[k].opt); p += 11;
+                    } else if (strncmp(p, mexpr, strlen(mexpr)) == 0) {
+                        *w++ = (char)('0' + cases[k].mode); p += strlen(mexpr);
+                    } else {
+                        *w++ = *p++;
+                    }
+                }
+                *w = '\0';
+                cJSON *c = cJSON_Parse(filled);
+                const cJSON *data = c ? cJSON_GetObjectItem(c, "data") : NULL;
+                const cJSON *v = data ? cJSON_GetObjectItem(data, "531") : NULL;
+                const cJSON *mo = v ? cJSON_GetObjectItem(v, "Mode") : NULL;
+                const cJSON *st = v ? cJSON_GetObjectItem(v, "State") : NULL;
+                ok("531 command carries Mode and State",
+                   cJSON_IsNumber(mo) && mo->valueint == cases[k].mode &&
+                   cJSON_IsString(st) && strcmp(st->valuestring, cases[k].opt) == 0,
+                   filled);
+                cJSON_Delete(c);
+            }
+        }
+        cJSON_Delete(j);
+    }
+    /* Mode on its own is still a plain number, without the extra field. */
+    m = find("homeassistant/number/open3e_112233/680_531_Mode_set/config");
+    ok("531 Mode keeps its own number control",
+       m != NULL && strstr(m->payload, "'Off'") == NULL, m ? m->payload : "(none)");
+
     /* --- without a battery storage, no grid entities (#27) --- */
     snprintf(points, sizeof(points), POINTS_533, "flat");
     reset(points, "open3e-vent/cmnd", "flat");

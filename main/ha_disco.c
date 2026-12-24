@@ -634,6 +634,15 @@ static void publish_control(const mqtt_cfg_t *cfg, const char *dev_id,
     o3e_buf_adds(&cmdb, head);
     if (field) {
         o3e_buf_adds(&cmdb, "{\"");
+        /* DHW operation (531) is two bytes, Mode and State, and the controller
+         * goes by Mode: writing State alone with Mode left at 1 is accepted
+         * and ignored. Users of open3e switch it with 0000 and 0101 (open3e
+         * discussion #54), so the select sends Mode along: 0 for off, else 1
+         * (tco99ttocs, Vitodens 333-F, discussion #40). */
+        if (did == 531 && strcmp(field, "State") == 0) {
+            o3e_buf_adds(&cmdb, labels ? "Mode\": {{ 0 if m[value] == 0 else 1 }}, \""
+                                       : "Mode\": {{ 0 if value == 'Off' else 1 }}, \"");
+        }
         o3e_buf_adds(&cmdb, field);
         o3e_buf_adds(&cmdb, "\": ");
     }

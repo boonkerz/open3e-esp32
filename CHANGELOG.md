@@ -27,6 +27,13 @@ bis dahin auf der Flash-Seite lag.
   der Puffer-Hysterese (DID 1593), die das Steuergerät ohne Puffer ablehnt; das
   Schema zeigt ihn dann ohne Temperatur (Xtra123, #36).
 
+### Behoben
+
+- **Warmwasser aus Home Assistant ein- und ausschalten (DID 531).** Das
+  `select` schrieb nur `State` und ließ `Mode` auf 1; die Regelung übernahm
+  das nicht. Es sendet jetzt `Mode` mit, 0 für „Off“, sonst 1
+  (tco99ttocs, #40).
+
 ## 0.6.0 — 2026-12-19
 
 Mehr Werte im Schema und in Home Assistant: COP und Jahresarbeitszahl an
