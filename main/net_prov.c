@@ -204,6 +204,13 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         snprintf(status.ip, sizeof(status.ip), IPSTR, IP2STR(&e->ip_info.ip));
         status.state = NET_STA_CONNECTED;
         status.retries = 0;
+        /* A fallback AP may still be up from a slow boot. The station is back,
+         * so stop treating this as provisioning: the web server watches this
+         * flag and returns to the configured (HTTPS) transport. */
+        if (setup_mode) {
+            setup_mode = false;
+            ESP_LOGI(TAG, "station is back - leaving setup mode");
+        }
         ESP_LOGI(TAG, "connected, ip %s", status.ip);
         start_time_sync();
         /* WireGuard waits for this: its handshake timestamps come from the
@@ -257,8 +264,18 @@ static void start_mdns(const char *hostname)
     }
     mdns_hostname_set(hostname);
     mdns_instance_name_set("open3e CAN gateway");
-    mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
-    ESP_LOGI(TAG, "mDNS: http://%s.local", hostname);
+    /* Advertise the port the interface actually listens on. A client that
+     * finds _http on port 80 would get a connection refused once HTTPS is
+     * switched on. */
+    sys_cfg_t sys;
+    sys_cfg_get(&sys);
+    if (sys.https_enabled) {
+        mdns_service_add(NULL, "_https", "_tcp", 443, NULL, 0);
+        ESP_LOGI(TAG, "mDNS: https://%s.local", hostname);
+    } else {
+        mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+        ESP_LOGI(TAG, "mDNS: http://%s.local", hostname);
+    }
 }
 
 /* `alongside_sta` distinguishes the fallback case -- a station connection that

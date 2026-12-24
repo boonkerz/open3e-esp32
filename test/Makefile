@@ -6,8 +6,8 @@ LDLIBS  := -lcjson -lm
 SRC     := ../main/o3e_json.c ../main/o3e_db.c ../main/o3e_codec.c
 FLAT    := ../main/o3e_flatten.c
 
-.PHONY: all clean codec encode flatten isotp uds em380 collect hadisco contact knx topic heatcurve updatepkg busguard mqtt-cmnd sanitize
-all: codec encode flatten em380 isotp uds collect hadisco contact knx topic heatcurve updatepkg busguard mqtt-cmnd
+.PHONY: all clean codec encode flatten isotp uds em380 collect hadisco contact knx topic heatcurve updatepkg busguard mqtt-cmnd webauth sanitize
+all: codec encode flatten em380 isotp uds collect hadisco contact knx topic heatcurve updatepkg busguard mqtt-cmnd webauth
 
 build:
 	@mkdir -p build
@@ -66,6 +66,12 @@ build/test_mqtt_cmnd: build test_mqtt_cmnd.c ../main/mqtt_cmnd.c ../main/o3e_jso
 
 mqtt-cmnd: build/test_mqtt_cmnd
 	./build/test_mqtt_cmnd
+
+build/test_webauth: build test_webauth.c ../main/web_auth.c
+	$(CC) $(CFLAGS) -I stubs -I ../main -o $@ test_webauth.c ../main/web_auth.c $(LDLIBS)
+
+webauth: build/test_webauth
+	./build/test_webauth
 
 build/test_knx: build test_knx.c ../main/knx_frame.c
 	$(CC) $(CFLAGS) -o $@ test_knx.c ../main/knx_frame.c

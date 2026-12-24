@@ -48,6 +48,17 @@ static size_t unhex(const char *s, uint8_t *out, size_t max)
 
 int main(int argc, char **argv)
 {
+    /* The ID lists of the settings, as stored and as rejected. */
+    static const struct { const char *text; bool ok; } ids[] = {
+        { "", true }, { "0x451,0x441", true }, { "0x250, 0x25d,1385", true },
+        { " 0x7FF ,", true }, { "0x800", false }, { "0", false },
+        { "0x", false }, { "0x451;rm", false }, { "abc", false },
+        { "0x00451", false }, { "-1", false }, { "2048", false },
+    };
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        check("CAN ID list", collect_ids_valid(ids[i].text) == ids[i].ok, ids[i].text);
+    }
+
     const char *path = (argc > 1) ? argv[1] : "test/collect_frames.txt";
     FILE *f = fopen(path, "r");
     if (!f) { perror(path); return 1; }

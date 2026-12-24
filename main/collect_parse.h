@@ -15,6 +15,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Whether `text` is a list of CAN IDs the way the settings store them:
+ * numbers 1..0x7FF (decimal or 0x-hex), separated by commas and spaces, or
+ * empty. Checked before such a list is stored, so a request cannot leave
+ * anything else in that field. */
+bool collect_ids_valid(const char *text);
+
 /* The largest datapoint in the database is 199 bytes; anything longer is a
  * framing error, not a datapoint. */
 #define COLLECT_MAX_LEN 200
