@@ -2785,7 +2785,7 @@ const PLANT_PROBE = [
       284, 286, 288, 290, 1415, 1416, 1417, 1418, 933, 934, 935, 936, 627, 628, 629, 630,
       318, 376, 1043, 273, 275, 381, 386, 491, 1044,
       2574, 2340, 2352, 2487, 2342, 2611, 2498, 2850, 2486, 2494,
-      952, 1549, 1238, 1660, 377, 2623, 1593].map((did) => ({ role: "indoor", did })),
+      952, 1549, 1238, 1660, 377, 2623, 1593, 282].map((did) => ({ role: "indoor", did })),
   /* outdoor: refrigerant circuit */
   ...[2346, 2569, 2568, 2570, 2342, 321, 322, 324, 325, 1772, 2334, 2333, 320, 355,
       388, 389, 390, 391, 1773, 1775, 1776, 374, 2884, 2885, 377]
@@ -2966,7 +2966,14 @@ function derivePlant() {
       && !has("indoor", 376) && has("indoor", 1043) && !allengraMissing,
     dhw: fitted("indoor", 271) || dhwLayers.length > 0,
     dhwDid: fitted("indoor", 271) ? 271 : (dhwLayers[0] || 271),
-    buffer: [281, 279, 277, 3016, 3017, 3018].filter((d) => fitted("indoor", d)),
+    /* A buffer without sensors of its own may still be measured at the
+       hydraulic separator terminal (282), as on a Vitocal 200-A ie where
+       the buffer is the separator (Xtra123, discussion #36). Only taken
+       where the buffer hysteresis says there is a buffer at all. */
+    buffer: (() => {
+      const own = [281, 279, 277, 3016, 3017, 3018].filter((d) => fitted("indoor", d));
+      return own.length || !fitted("indoor", 1593) || !fitted("indoor", 282) ? own : [282];
+    })(),
     /* A buffer without its own sensor: the controller then still answers
        the buffer hysteresis, which it refuses without a buffer (0x22 on a
        Vitocal 250-A). The min/max setpoints on 3106 come back either way

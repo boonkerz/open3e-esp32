@@ -25,7 +25,9 @@ bis dahin auf der Flash-Seite lag.
   siehe `docs/sicherheit.md`.
 - **Pufferspeicher ohne eigenen Fühler.** Die Anlagenerkennung findet ihn an
   der Puffer-Hysterese (DID 1593), die das Steuergerät ohne Puffer ablehnt; das
-  Schema zeigt ihn dann ohne Temperatur (Xtra123, #36).
+  Schema zeigt ihn dann ohne Temperatur. Liefert der Fühler der hydraulischen
+  Weiche (DID 282) einen Wert, steht dieser als Puffertemperatur im Schema;
+  bei der Vitocal 200-A ie ist der Puffer die Weiche (Xtra123, #36).
 
 ### Behoben
 
